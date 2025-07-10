@@ -2,22 +2,30 @@ use std::fs;
 use std::net::TcpListener;
 use std::net::TcpStream;
 use std::io::prelude::*;
+use std::thread;
+use std::time::{SystemTime, Duration};
+use web_server::ThreadPool;
+
+
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind("127.0.0.1:7878")?;
+    let pool = ThreadPool::new(4);
+
 
     for stream in listener.incoming() {
         let stream = stream.unwrap();
-        if let Err(err) = handle_connection(stream) {
-            println!("Error handling conn: {}", err.to_string())
-        }
-        println!("Connection established")
+        pool.execute(|| {
+            if let Err(err) = handle_connection(stream) {
+                println!("Error handling conn: {}", err.to_string())
+            }
+        });
     }
-
     Ok(())
 }
 
 fn handle_connection(mut stream: TcpStream) -> Result<(), Box<dyn std::error::Error>> {
+    let start_time = SystemTime::now();
     let mut buffer = [0; 1024];
     stream.read(&mut buffer)?;
 
@@ -26,6 +34,9 @@ fn handle_connection(mut stream: TcpStream) -> Result<(), Box<dyn std::error::Er
     if buffer.starts_with(get) {
         ("HTTP/1.1 200 OK", "./static/html/index.html")
     } else {
+        // Slow operation.
+        // TODO: take this out and add in a config to trigger this test delay knob.
+        thread::sleep(Duration::from_secs(10));
         ("HTTP/1.1 404 NOT FOUND", "./static/html/404.html")
     };
 
@@ -33,6 +44,8 @@ fn handle_connection(mut stream: TcpStream) -> Result<(), Box<dyn std::error::Er
     let response = format!("{}\r\nContent-Length: {}\r\n\r\n{}", status_line, contents.len(), contents);
     stream.write(response.as_bytes())?;
     stream.flush()?;
-
+    if let Ok(elapsed) = start_time.elapsed() {
+        println!("handled request in {}ms", elapsed.as_millis());
+    }
     Ok(())
 }
