@@ -1,0 +1,4 @@
+- Make method to parse out the HTML result
+- Make method to create the HTML response
+- Handle routing to specialized functions
+- Support JSON serdes

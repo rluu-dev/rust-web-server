@@ -4,6 +4,7 @@ use std::net::TcpStream;
 use std::io::prelude::*;
 use std::thread;
 use std::time::{SystemTime, Duration};
+use web_server::HttpParser;
 use web_server::ThreadPool;
 
 
@@ -13,19 +14,25 @@ pub trait Handler {
 }
 
 #[derive(Clone, Copy)]
-pub struct HTTPHandler {}
+pub struct HttpHandler {
+    input_parser: HttpParser,
+}
 
-impl HTTPHandler {
+impl HttpHandler {
     fn new() -> Self {
-        HTTPHandler {  }
+        HttpHandler { 
+            input_parser: HttpParser()
+         }
     }
 }
 
-impl Handler for HTTPHandler {
+impl Handler for HttpHandler {
     fn handle_connection(&self, mut stream: TcpStream) -> Result<(), Box<dyn std::error::Error>> {
         let start_time = SystemTime::now();
         let mut buffer = [0; 1024];
         stream.read(&mut buffer)?;
+
+        self.input_parser.read(buffer);
     
         let get = b"GET / HTTP/1.1\r\n";
         let (status_line, filename) = 
@@ -52,7 +59,7 @@ impl Handler for HTTPHandler {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind("127.0.0.1:7878")?;
     let pool = ThreadPool::new(4);
-    let handler = HTTPHandler::new();
+    let handler = HttpHandler::new();
 
     for stream in listener.incoming() {
         let stream = stream.unwrap();

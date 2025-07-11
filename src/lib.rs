@@ -1,5 +1,8 @@
 use std::{sync::{mpsc, Arc, Mutex}, thread};
 
+/**
+ * Async workers
+ */
 pub struct Worker {
     id: usize,
     thread: Option<thread::JoinHandle<()>>
@@ -74,5 +77,20 @@ impl ThreadPool {
     {
         let job = Box::new(f);
         self.sender.send(Message::NewJob(job)).unwrap();
+    }
+}
+
+/* Input parser */
+#[derive(Clone, Copy)]
+pub struct HttpParser ();
+
+impl HttpParser {
+    pub fn new() -> Self {
+        HttpParser()
+    }
+
+    pub fn read(&self, buf: [u8; 1024]) -> () {
+        let utf8_data = String::from_utf8_lossy(&buf);
+        println!("{}", utf8_data)
     }
 }
