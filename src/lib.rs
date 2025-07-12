@@ -169,7 +169,7 @@ impl HttpParser {
         if let Some(body_part) = parts.get(1) {
             // Just a note that "body_part" leaves trailing '\0' null bytes that need
             // to be trimmed, hence why we do trim_end_matches.
-            if let Ok(json_body) = serde_json::from_str::<serde_json::Value>(body_part.trim_end_matches('\0')) {
+            if req.headers.content_type == "application/json" && let Ok(json_body) = serde_json::from_str::<serde_json::Value>(body_part.trim_end_matches('\0')) {
                 req.body = json_body;
             }
         }
