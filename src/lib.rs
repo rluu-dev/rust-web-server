@@ -88,13 +88,15 @@ pub struct HttpRequest {
     path: String,
     protocol: String,
     protocol_version: String,
-    headers: HttpRequestHeaders
+    headers: HttpRequestHeaders,
+    body: serde_json::Value,
 }
 
 #[derive(Debug, Default)]
 pub struct HttpRequestHeaders {
     host: String,
     connection: String,
+    content_type: String,
     accepted_encodings: Vec<String>,
 }
 
@@ -106,12 +108,13 @@ impl HttpParser {
         HttpParser()
     }
 
+    // TODO: add in ability to parse body as varied types.
     pub fn parse_request(&self, buf: &[u8]) -> Result<HttpRequest, String> {
         let data_str = String::from_utf8_lossy(&buf);
         println!("{}", data_str);
         let mut req = HttpRequest::default();
 
-        // Parse the method
+        // Parse the headers.
         for line in data_str.split("\r\n") {
             if line.is_empty() {
                 println!("End of headers");
@@ -140,6 +143,11 @@ impl HttpParser {
                 if let Some(host_parts) = host_data {
                     req.headers.host = host_parts.1.trim().to_string();
                 }
+            }else if line.contains("Content-Type:") {
+                let data = line.split_once(":");
+                if let Some(parts) = data {
+                    req.headers.content_type = parts.1.trim().to_string();
+                }
             } else if line.contains("Connection:") {
                 let data = line.split_once(":");
                 if let Some(parts) = data {
@@ -150,8 +158,22 @@ impl HttpParser {
                 if let Some(parts) = data {
                     req.headers.accepted_encodings = parts.1.trim().split(",").map(|s| s.trim().to_string()).collect();
                 }
+            } else {
+                println!("no rule for line {}", line)
             }
         }
+
+        // TODO: make this line by line parsing more efficient later.
+        // Parse the body
+        let parts: Vec<&str> = data_str.splitn(2, "\r\n\r\n").collect();
+        if let Some(body_part) = parts.get(1) {
+            // Just a note that "body_part" leaves trailing '\0' null bytes that need
+            // to be trimmed, hence why we do trim_end_matches.
+            if let Ok(json_body) = serde_json::from_str::<serde_json::Value>(body_part.trim_end_matches('\0')) {
+                req.body = json_body;
+            }
+        }
+
         Ok(req)
     }
 }

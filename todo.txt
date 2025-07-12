@@ -1,4 +1,4 @@
-- Make method to parse out the HTML result
-- Make method to create the HTML response
+- Support various input types like XML or JSON or text
+- Make method to create the HTML response for generic trait
 - Handle routing to specialized functions
 - Support JSON serdes
