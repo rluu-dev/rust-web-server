@@ -1,4 +1,4 @@
-use std::{sync::{mpsc, Arc, Mutex}, thread};
+use std::{error::Error, sync::{mpsc, Arc, Mutex}, thread};
 
 /**
  * Async workers
@@ -81,6 +81,23 @@ impl ThreadPool {
 }
 
 /* Input parser */
+
+#[derive(Debug, Default)]
+pub struct HttpRequest {
+    method: String,
+    path: String,
+    protocol: String,
+    protocol_version: String,
+    headers: HttpRequestHeaders
+}
+
+#[derive(Debug, Default)]
+pub struct HttpRequestHeaders {
+    host: String,
+    connection: String,
+    accepted_encodings: Vec<String>,
+}
+
 #[derive(Clone, Copy)]
 pub struct HttpParser ();
 
@@ -89,8 +106,52 @@ impl HttpParser {
         HttpParser()
     }
 
-    pub fn read(&self, buf: [u8; 1024]) -> () {
-        let utf8_data = String::from_utf8_lossy(&buf);
-        println!("{}", utf8_data)
+    pub fn parse_request(&self, buf: &[u8]) -> Result<HttpRequest, String> {
+        let data_str = String::from_utf8_lossy(&buf);
+        println!("{}", data_str);
+        let mut req = HttpRequest::default();
+
+        // Parse the method
+        for line in data_str.split("\r\n") {
+            if line.is_empty() {
+                println!("End of headers");
+                break;
+            }
+            println!("Line: {}", line);
+            if line.contains("HTTP") {
+                let mut protocol_line = line.split_whitespace();
+                if let Some(method) = protocol_line.next() {
+                    req.method = method.to_string();
+                }
+                
+                if let Some(path) = protocol_line.next() {
+                    req.path = path.to_string();
+                }
+                
+                if let Some(version) = protocol_line.next() {
+                    let version = version.split_once("/");
+                    if let Some(version_data) = version {
+                        req.protocol = version_data.0.to_string();
+                        req.protocol_version = version_data.1.to_string();
+                    }
+                }
+            } else if line.contains("Host:") {
+                let host_data = line.split_once(":");
+                if let Some(host_parts) = host_data {
+                    req.headers.host = host_parts.1.trim().to_string();
+                }
+            } else if line.contains("Connection:") {
+                let data = line.split_once(":");
+                if let Some(parts) = data {
+                    req.headers.connection = parts.1.trim().to_string();
+                }
+            } else if line.contains("Accept-Encoding:") {
+                let data = line.split_once(":");
+                if let Some(parts) = data {
+                    req.headers.accepted_encodings = parts.1.trim().split(",").map(|s| s.trim().to_string()).collect();
+                }
+            }
+        }
+        Ok(req)
     }
 }

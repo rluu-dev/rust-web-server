@@ -29,10 +29,11 @@ impl HttpHandler {
 impl Handler for HttpHandler {
     fn handle_connection(&self, mut stream: TcpStream) -> Result<(), Box<dyn std::error::Error>> {
         let start_time = SystemTime::now();
-        let mut buffer = [0; 1024];
+        let mut buffer = [0; 8192];
         stream.read(&mut buffer)?;
 
-        self.input_parser.read(buffer);
+        let req  =self.input_parser.parse_request(&buffer);
+        println!("{:?}", req);
     
         let get = b"GET / HTTP/1.1\r\n";
         let (status_line, filename) = 
