@@ -5,6 +5,8 @@ use std::io::prelude::*;
 use std::thread;
 use std::time::{SystemTime, Duration};
 use web_server::HttpParser;
+use web_server::HttpResponse;
+use web_server::ResponseType;
 use web_server::ThreadPool;
 
 
@@ -34,24 +36,30 @@ impl Handler for HttpHandler {
 
         let req  =self.input_parser.parse_request(&buffer);
         println!("{:?}", req);
-    
+
+        let mut response = HttpResponse::default();
+        if let Ok(req_data) = req {
+            response.protocol = req_data.protocol;
+            response.protocol_version = req_data.protocol_version;
+        }
+        
         let get = b"GET / HTTP/1.1\r\n";
-        let (status_line, filename) = 
         if buffer.starts_with(get) {
-            ("HTTP/1.1 200 OK", "./static/html/index.html")
+            response.status_code = 200;
+            response.response_type = ResponseType::FILE;
+            response.file = String::from("./static/html/index.html");
         } else {
-            // Slow operation.
-            // TODO: take this out and add in a config to trigger this test delay knob.
-            thread::sleep(Duration::from_secs(10));
-            ("HTTP/1.1 404 NOT FOUND", "./static/html/404.html")
+            response.status_code = 404;
+            response.response_type = ResponseType::FILE;
+            response.file = String::from("./static/html/404.html");
         };
     
-        let contents = fs::read_to_string(filename)?;
-        let response = format!("{}\r\nContent-Length: {}\r\n\r\n{}", status_line, contents.len(), contents);
-        stream.write(response.as_bytes())?;
-        stream.flush()?;
-        if let Ok(elapsed) = start_time.elapsed() {
-            println!("handled request in {}ms", elapsed.as_millis());
+        if let Ok(res) = response.response_data() {
+            stream.write(res.as_bytes())?;
+            stream.flush()?;
+            if let Ok(elapsed) = start_time.elapsed() {
+                println!("handled request in {}ms", elapsed.as_millis());
+            }
         }
         Ok(())
     }

@@ -1,4 +1,4 @@
-use std::{error::Error, sync::{mpsc, Arc, Mutex}, thread};
+use std::{fs, error::Error, sync::{mpsc, Arc, Mutex}, thread};
 
 /**
  * Async workers
@@ -84,12 +84,12 @@ impl ThreadPool {
 
 #[derive(Debug, Default)]
 pub struct HttpRequest {
-    method: String,
-    path: String,
-    protocol: String,
-    protocol_version: String,
-    headers: HttpRequestHeaders,
-    body: serde_json::Value,
+    pub method: String,
+    pub path: String,
+    pub protocol: String,
+    pub protocol_version: String,
+    pub headers: HttpRequestHeaders,
+    pub body: serde_json::Value,
 }
 
 #[derive(Debug, Default)]
@@ -175,5 +175,48 @@ impl HttpParser {
         }
 
         Ok(req)
+    }
+}
+
+// ResponseType is the type of response
+// given to the user.
+#[derive(Debug)]
+pub enum ResponseType {
+    TEXT,
+    JSON,
+    XML,
+    FILE
+}
+
+impl Default for ResponseType {
+    fn default() -> Self {
+        Self::TEXT
+    }
+}
+
+/* Response Writer */
+#[derive(Default)]
+pub struct HttpResponse {
+    pub protocol: String,
+    pub protocol_version: String,
+    pub status_code: u16,
+    pub status_text: String,
+    pub response_type: ResponseType,
+    pub file: String,
+    pub body: Vec<u8>
+}
+
+impl HttpResponse {
+    pub fn response_data(&self) -> Result<String, Box<dyn std::error::Error>> {
+        match self.response_type {
+            ResponseType::FILE => {
+                let contents = fs::read_to_string(self.file.clone())?;
+                let status_line = format!("{}/{} {} {}", self.protocol, self.protocol_version, self.status_code, self.status_text);
+                Ok(String::from(format!("{}\r\nContent-Length: {}\r\n\r\n{}", status_line, contents.len(), contents)))
+            },
+            _ => {
+                Err(format!("could not send response with this type: {:?}", self.response_type).into())
+            }
+        }
     }
 }
