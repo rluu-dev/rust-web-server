@@ -1,29 +1,40 @@
-use std::{default, error::Error, fs, sync::{mpsc, Arc, Mutex}, thread};
+use std::{
+    default,
+    error::Error,
+    fs,
+    sync::{Arc, Mutex, mpsc},
+    thread,
+};
 
 /**
  * Async workers
  */
 pub struct Worker {
     id: usize,
-    thread: Option<thread::JoinHandle<()>>
+    thread: Option<thread::JoinHandle<()>>,
 }
 
 impl Worker {
     fn new(id: usize, receiver: Arc<Mutex<mpsc::Receiver<Message>>>) -> Worker {
-        let thread = thread::spawn(move || loop{
-            let message = receiver.lock().unwrap().recv().unwrap();
-            match message {
-                Message::NewJob(job) => {
-                    println!("Worker {} got a job and is executing...", id);
-                    job();
-                },
-                Message::Terminate => {
-                    println!("Worker {} is now terminating.", id);
-                    break;
+        let thread = thread::spawn(move || {
+            loop {
+                let message = receiver.lock().unwrap().recv().unwrap();
+                match message {
+                    Message::NewJob(job) => {
+                        println!("Worker {} got a job and is executing...", id);
+                        job();
+                    }
+                    Message::Terminate => {
+                        println!("Worker {} is now terminating.", id);
+                        break;
+                    }
                 }
             }
         });
-        Worker { id: id, thread: Some(thread) }
+        Worker {
+            id: id,
+            thread: Some(thread),
+        }
     }
 }
 
@@ -36,7 +47,7 @@ enum Message {
 
 pub struct ThreadPool {
     workers: Vec<Worker>,
-    sender: mpsc::Sender<Message>
+    sender: mpsc::Sender<Message>,
 }
 
 impl Drop for ThreadPool {
@@ -69,11 +80,15 @@ impl ThreadPool {
         for id in 0..size {
             workers.push(Worker::new(id, Arc::clone(&receiver)));
         }
-        ThreadPool {workers, sender: tx}
+        ThreadPool {
+            workers,
+            sender: tx,
+        }
     }
 
-    pub fn execute<F>(&self, f: F) 
-    where F: FnOnce() + Send + 'static 
+    pub fn execute<F>(&self, f: F)
+    where
+        F: FnOnce() + Send + 'static,
     {
         let job = Box::new(f);
         self.sender.send(Message::NewJob(job)).unwrap();
@@ -101,7 +116,7 @@ pub struct HttpRequestHeaders {
 }
 
 #[derive(Clone, Copy)]
-pub struct HttpParser ();
+pub struct HttpParser();
 
 impl HttpParser {
     pub fn new() -> Self {
@@ -126,11 +141,11 @@ impl HttpParser {
                 if let Some(method) = protocol_line.next() {
                     req.method = method.to_string();
                 }
-                
+
                 if let Some(path) = protocol_line.next() {
                     req.path = path.to_string();
                 }
-                
+
                 if let Some(version) = protocol_line.next() {
                     let version = version.split_once("/");
                     if let Some(version_data) = version {
@@ -143,7 +158,7 @@ impl HttpParser {
                 if let Some(host_parts) = host_data {
                     req.headers.host = host_parts.1.trim().to_string();
                 }
-            }else if line.contains("Content-Type:") {
+            } else if line.contains("Content-Type:") {
                 let data = line.split_once(":");
                 if let Some(parts) = data {
                     req.headers.content_type = parts.1.trim().to_string();
@@ -156,7 +171,12 @@ impl HttpParser {
             } else if line.contains("Accept-Encoding:") {
                 let data = line.split_once(":");
                 if let Some(parts) = data {
-                    req.headers.accepted_encodings = parts.1.trim().split(",").map(|s| s.trim().to_string()).collect();
+                    req.headers.accepted_encodings = parts
+                        .1
+                        .trim()
+                        .split(",")
+                        .map(|s| s.trim().to_string())
+                        .collect();
                 }
             } else {
                 println!("no rule for line {}", line)
@@ -169,7 +189,10 @@ impl HttpParser {
         if let Some(body_part) = parts.get(1) {
             // Just a note that "body_part" leaves trailing '\0' null bytes that need
             // to be trimmed, hence why we do trim_end_matches.
-            if req.headers.content_type == "application/json" && let Ok(json_body) = serde_json::from_str::<serde_json::Value>(body_part.trim_end_matches('\0')) {
+            if req.headers.content_type == "application/json"
+                && let Ok(json_body) =
+                    serde_json::from_str::<serde_json::Value>(body_part.trim_end_matches('\0'))
+            {
                 req.body = json_body;
             }
         }
@@ -180,13 +203,19 @@ impl HttpParser {
 
 // ResponseType is the type of response
 // given to the user.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub enum ResponseType {
-    TEXT,
-    #[default]
-    JSON,
-    XML,
-    FILE
+    TEXT { text: Vec<u8> },
+    JSON { body: Vec<u8> },
+    FILE { file_name: String },
+}
+
+impl Default for ResponseType {
+    fn default() -> Self {
+        Self::JSON {
+            body: Vec::<u8>::new(),
+        }
+    }
 }
 
 /* Response Writer */
@@ -197,55 +226,68 @@ pub struct HttpResponse {
     pub status_code: u16,
     pub status_text: String,
     pub response_type: ResponseType,
-    pub file: String,
-    pub body: Vec<u8>
 }
 
 impl HttpResponse {
     pub fn response_data(&self) -> Result<String, Box<dyn std::error::Error>> {
-        match self.response_type {
-            ResponseType::FILE => {
-                let contents = fs::read_to_string(self.file.clone())?;
-                let status_line = format!("{}/{} {} {}", self.protocol, self.protocol_version, self.status_code, self.status_text);
-                Ok(String::from(format!("{}\r\nContent-Length: {}\r\n\r\n{}", status_line, contents.len(), contents)))
-            },
-            ResponseType::TEXT => {
-                if let Ok(contents) = String::from_utf8(self.body.clone()) {
-                    let status_line = format!("{}/{} {} {}", self.protocol, self.protocol_version, self.status_code, self.status_text);
-                    Ok(String::from(format!("{}\r\nContent-Length: {}\r\n\r\n{}", status_line, contents.len(), contents)))
+        // Match on the reference so that we borrow, instead of move.
+        match &self.response_type {
+            ResponseType::FILE { file_name } => {
+                let contents = fs::read_to_string(file_name.clone())?;
+                let status_line = format!(
+                    "{}/{} {} {}",
+                    self.protocol, self.protocol_version, self.status_code, self.status_text
+                );
+                Ok(String::from(format!(
+                    "{}\r\nContent-Length: {}\r\n\r\n{}",
+                    status_line,
+                    contents.len(),
+                    contents
+                )))
+            }
+            ResponseType::TEXT { text } => {
+                if let Ok(contents) = String::from_utf8(text.clone()) {
+                    let status_line = format!(
+                        "{}/{} {} {}",
+                        self.protocol, self.protocol_version, self.status_code, self.status_text
+                    );
+                    Ok(String::from(format!(
+                        "{}\r\nContent-Length: {}\r\n\r\n{}",
+                        status_line,
+                        contents.len(),
+                        contents
+                    )))
                 } else {
                     Err("unable to turn u8 vector into a string".into())
                 }
-            },
-            ResponseType::JSON => {
-                match String::from_utf8(self.body.clone()) {
-                    Ok(json_str) => {
-                        match serde_json::from_str::<serde_json::Value>(&json_str) {
-                            Ok(json_val) => {
-                                let pretty = serde_json::to_string_pretty(&json_val)?;
-                                let status_line = format!(
-                                    "{}/{} {} {}",
-                                    self.protocol,
-                                    self.protocol_version,
-                                    self.status_code,
-                                    self.status_text
-                                );
-                                Ok(format!(
-                                    "{}\r\nContent-Length: {}\r\n\r\n{}",
-                                    status_line,
-                                    pretty.len(),
-                                    pretty
-                                ))
-                            }
-                            Err(e) => Err(format!("Invalid JSON: {}", e).into()),
-                        }
-                    }
-                    Err(_) => Err("Unable to turn u8 vector into a UTF-8 string".into()),
-                }
-            },
-            _ => {
-                Err(format!("could not send response with this type: {:?}", self.response_type).into())
             }
+            ResponseType::JSON { body } => match String::from_utf8(body.clone()) {
+                Ok(json_str) => match serde_json::from_str::<serde_json::Value>(&json_str) {
+                    Ok(json_val) => {
+                        let pretty = serde_json::to_string_pretty(&json_val)?;
+                        let status_line = format!(
+                            "{}/{} {} {}",
+                            self.protocol,
+                            self.protocol_version,
+                            self.status_code,
+                            self.status_text
+                        );
+                        Ok(format!(
+                            "{}\r\nContent-Length: {}\r\n\r\n{}",
+                            status_line,
+                            pretty.len(),
+                            pretty
+                        ))
+                    }
+                    Err(e) => Err(format!("Invalid JSON: {}", e).into()),
+                },
+                Err(_) => Err("Unable to turn u8 vector into a UTF-8 string".into()),
+            },
+            _ => Err(format!(
+                "could not send response with this type: {:?}",
+                self.response_type
+            )
+            .into()),
         }
     }
 }

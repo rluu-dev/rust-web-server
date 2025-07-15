@@ -1,14 +1,13 @@
 use std::fs;
+use std::io::prelude::*;
 use std::net::TcpListener;
 use std::net::TcpStream;
-use std::io::prelude::*;
 use std::thread;
-use std::time::{SystemTime, Duration};
+use std::time::{Duration, SystemTime};
 use web_server::HttpParser;
 use web_server::HttpResponse;
 use web_server::ResponseType;
 use web_server::ThreadPool;
-
 
 // Handler is the trait for anything that can handle a connection.
 pub trait Handler {
@@ -22,9 +21,9 @@ pub struct HttpHandler {
 
 impl HttpHandler {
     fn new() -> Self {
-        HttpHandler { 
-            input_parser: HttpParser()
-         }
+        HttpHandler {
+            input_parser: HttpParser(),
+        }
     }
 }
 
@@ -34,7 +33,7 @@ impl Handler for HttpHandler {
         let mut buffer = [0; 8192];
         stream.read(&mut buffer)?;
 
-        let req  =self.input_parser.parse_request(&buffer);
+        let req = self.input_parser.parse_request(&buffer);
         println!("{:?}", req);
 
         let mut response = HttpResponse::default();
@@ -42,32 +41,36 @@ impl Handler for HttpHandler {
             response.protocol = req_data.protocol;
             response.protocol_version = req_data.protocol_version;
         }
-        
+
         let get = b"GET / HTTP/1.1\r\n";
         let post = b"POST / HTTP/1.1\r\n";
         let put = b"PUT / HTTP/1.1\r\n";
 
         if buffer.starts_with(get) {
             response.status_code = 200;
-            response.response_type = ResponseType::FILE;
-            response.file = String::from("./static/html/index.html");
+            response.response_type = ResponseType::FILE {
+                file_name: String::from("./static/html/index.html"),
+            };
         } else if buffer.starts_with(post) {
             response.status_code = 201;
-            response.response_type = ResponseType::TEXT;
-            response.body = "Hello world\n".into();
+            response.response_type = ResponseType::TEXT {
+                text: "Hello world\n".into(),
+            };
         } else if buffer.starts_with(put) {
             response.status_code = 200;
-            response.response_type = ResponseType::JSON;
             // The b marks it as a bytestring
             // The r marks it as a raw string literal
             // Together this is a raw string literal in bytes format
-            response.body = br#"{"message": "Hello, world!", "status": "success"}"#.into()
+            response.response_type = ResponseType::JSON {
+                body: br#"{"message": "Hello, world!", "status": "success"}"#.into(),
+            };
         } else {
             response.status_code = 404;
-            response.response_type = ResponseType::FILE;
-            response.file = String::from("./static/html/404.html");
+            response.response_type = ResponseType::FILE {
+                file_name: String::from("./static/html/404.html"),
+            };
         };
-    
+
         if let Ok(res) = response.response_data() {
             stream.write(res.as_bytes())?;
             stream.flush()?;
