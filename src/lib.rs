@@ -1,4 +1,4 @@
-use std::{fs, error::Error, sync::{mpsc, Arc, Mutex}, thread};
+use std::{default, error::Error, fs, sync::{mpsc, Arc, Mutex}, thread};
 
 /**
  * Async workers
@@ -180,18 +180,13 @@ impl HttpParser {
 
 // ResponseType is the type of response
 // given to the user.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub enum ResponseType {
     TEXT,
+    #[default]
     JSON,
     XML,
     FILE
-}
-
-impl Default for ResponseType {
-    fn default() -> Self {
-        Self::TEXT
-    }
 }
 
 /* Response Writer */
@@ -220,6 +215,32 @@ impl HttpResponse {
                     Ok(String::from(format!("{}\r\nContent-Length: {}\r\n\r\n{}", status_line, contents.len(), contents)))
                 } else {
                     Err("unable to turn u8 vector into a string".into())
+                }
+            },
+            ResponseType::JSON => {
+                match String::from_utf8(self.body.clone()) {
+                    Ok(json_str) => {
+                        match serde_json::from_str::<serde_json::Value>(&json_str) {
+                            Ok(json_val) => {
+                                let pretty = serde_json::to_string_pretty(&json_val)?;
+                                let status_line = format!(
+                                    "{}/{} {} {}",
+                                    self.protocol,
+                                    self.protocol_version,
+                                    self.status_code,
+                                    self.status_text
+                                );
+                                Ok(format!(
+                                    "{}\r\nContent-Length: {}\r\n\r\n{}",
+                                    status_line,
+                                    pretty.len(),
+                                    pretty
+                                ))
+                            }
+                            Err(e) => Err(format!("Invalid JSON: {}", e).into()),
+                        }
+                    }
+                    Err(_) => Err("Unable to turn u8 vector into a UTF-8 string".into()),
                 }
             },
             _ => {

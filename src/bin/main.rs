@@ -45,6 +45,8 @@ impl Handler for HttpHandler {
         
         let get = b"GET / HTTP/1.1\r\n";
         let post = b"POST / HTTP/1.1\r\n";
+        let put = b"PUT / HTTP/1.1\r\n";
+
         if buffer.starts_with(get) {
             response.status_code = 200;
             response.response_type = ResponseType::FILE;
@@ -53,6 +55,13 @@ impl Handler for HttpHandler {
             response.status_code = 201;
             response.response_type = ResponseType::TEXT;
             response.body = "Hello world\n".into();
+        } else if buffer.starts_with(put) {
+            response.status_code = 200;
+            response.response_type = ResponseType::JSON;
+            // The b marks it as a bytestring
+            // The r marks it as a raw string literal
+            // Together this is a raw string literal in bytes format
+            response.body = br#"{"message": "Hello, world!", "status": "success"}"#.into()
         } else {
             response.status_code = 404;
             response.response_type = ResponseType::FILE;
