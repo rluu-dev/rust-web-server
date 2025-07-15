@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 use web_server::HttpParser;
 use web_server::HttpResponse;
-use web_server::ResponseType;
+use web_server::ResponseData;
 use web_server::ThreadPool;
 
 // Handler is the trait for anything that can handle a connection.
@@ -48,12 +48,12 @@ impl Handler for HttpHandler {
 
         if buffer.starts_with(get) {
             response.status_code = 200;
-            response.response_type = ResponseType::FILE {
+            response.response_data = ResponseData::FILE {
                 file_name: String::from("./static/html/index.html"),
             };
         } else if buffer.starts_with(post) {
             response.status_code = 201;
-            response.response_type = ResponseType::TEXT {
+            response.response_data = ResponseData::TEXT {
                 text: "Hello world\n".into(),
             };
         } else if buffer.starts_with(put) {
@@ -61,12 +61,12 @@ impl Handler for HttpHandler {
             // The b marks it as a bytestring
             // The r marks it as a raw string literal
             // Together this is a raw string literal in bytes format
-            response.response_type = ResponseType::JSON {
+            response.response_data = ResponseData::JSON {
                 body: br#"{"message": "Hello, world!", "status": "success"}"#.into(),
             };
         } else {
             response.status_code = 404;
-            response.response_type = ResponseType::FILE {
+            response.response_data = ResponseData::FILE {
                 file_name: String::from("./static/html/404.html"),
             };
         };

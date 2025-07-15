@@ -201,16 +201,16 @@ impl HttpParser {
     }
 }
 
-// ResponseType is the type of response
+// ResponseData is the type of response and data
 // given to the user.
 #[derive(Debug)]
-pub enum ResponseType {
+pub enum ResponseData {
     TEXT { text: Vec<u8> },
     JSON { body: Vec<u8> },
     FILE { file_name: String },
 }
 
-impl Default for ResponseType {
+impl Default for ResponseData {
     fn default() -> Self {
         Self::JSON {
             body: Vec::<u8>::new(),
@@ -225,14 +225,14 @@ pub struct HttpResponse {
     pub protocol_version: String,
     pub status_code: u16,
     pub status_text: String,
-    pub response_type: ResponseType,
+    pub response_data: ResponseData,
 }
 
 impl HttpResponse {
     pub fn response_data(&self) -> Result<String, Box<dyn std::error::Error>> {
         // Match on the reference so that we borrow, instead of move.
-        match &self.response_type {
-            ResponseType::FILE { file_name } => {
+        match &self.response_data {
+            ResponseData::FILE { file_name } => {
                 let contents = fs::read_to_string(file_name.clone())?;
                 let status_line = format!(
                     "{}/{} {} {}",
@@ -245,7 +245,7 @@ impl HttpResponse {
                     contents
                 )))
             }
-            ResponseType::TEXT { text } => {
+            ResponseData::TEXT { text } => {
                 if let Ok(contents) = String::from_utf8(text.clone()) {
                     let status_line = format!(
                         "{}/{} {} {}",
@@ -261,7 +261,7 @@ impl HttpResponse {
                     Err("unable to turn u8 vector into a string".into())
                 }
             }
-            ResponseType::JSON { body } => match String::from_utf8(body.clone()) {
+            ResponseData::JSON { body } => match String::from_utf8(body.clone()) {
                 Ok(json_str) => match serde_json::from_str::<serde_json::Value>(&json_str) {
                     Ok(json_val) => {
                         let pretty = serde_json::to_string_pretty(&json_val)?;
@@ -285,7 +285,7 @@ impl HttpResponse {
             },
             _ => Err(format!(
                 "could not send response with this type: {:?}",
-                self.response_type
+                self.response_data
             )
             .into()),
         }
