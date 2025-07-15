@@ -10,25 +10,25 @@ use web_server::ResponseData;
 use web_server::ThreadPool;
 
 // Handler is the trait for anything that can handle a connection.
-pub trait Handler {
-    fn handle_connection(&self, stream: TcpStream) -> Result<(), Box<dyn std::error::Error>>;
+pub trait Server {
+    fn serve(&self, stream: TcpStream) -> Result<(), Box<dyn std::error::Error>>;
 }
 
 #[derive(Clone, Copy)]
-pub struct HttpHandler {
+pub struct HttpServer {
     input_parser: HttpParser,
 }
 
-impl HttpHandler {
+impl HttpServer {
     fn new() -> Self {
-        HttpHandler {
+        HttpServer {
             input_parser: HttpParser(),
         }
     }
 }
 
-impl Handler for HttpHandler {
-    fn handle_connection(&self, mut stream: TcpStream) -> Result<(), Box<dyn std::error::Error>> {
+impl Server for HttpServer {
+    fn serve(&self, mut stream: TcpStream) -> Result<(), Box<dyn std::error::Error>> {
         let start_time = SystemTime::now();
         let mut buffer = [0; 8192];
         stream.read(&mut buffer)?;
@@ -85,12 +85,12 @@ impl Handler for HttpHandler {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind("127.0.0.1:7878")?;
     let pool = ThreadPool::new(4);
-    let handler = HttpHandler::new();
+    let server = HttpServer::new();
 
     for stream in listener.incoming() {
         let stream = stream.unwrap();
         pool.execute(move || {
-            if let Err(err) = handler.handle_connection(stream) {
+            if let Err(err) = server.serve(stream) {
                 println!("Error handling conn: {}", err.to_string())
             }
         });
