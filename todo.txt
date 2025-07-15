@@ -1,4 +1,3 @@
+- Handle routing to specialized functions based on req params
+- Support various types of response outputs
 - Support various input types like XML or JSON or text
-- Make method to create the HTML response for generic trait
-- Handle routing to specialized functions
-- Support JSON serdes

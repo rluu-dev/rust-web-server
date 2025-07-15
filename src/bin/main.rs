@@ -44,10 +44,15 @@ impl Handler for HttpHandler {
         }
         
         let get = b"GET / HTTP/1.1\r\n";
+        let post = b"POST / HTTP/1.1\r\n";
         if buffer.starts_with(get) {
             response.status_code = 200;
             response.response_type = ResponseType::FILE;
             response.file = String::from("./static/html/index.html");
+        } else if buffer.starts_with(post) {
+            response.status_code = 201;
+            response.response_type = ResponseType::TEXT;
+            response.body = "Hello world\n".into();
         } else {
             response.status_code = 404;
             response.response_type = ResponseType::FILE;

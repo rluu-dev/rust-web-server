@@ -214,6 +214,14 @@ impl HttpResponse {
                 let status_line = format!("{}/{} {} {}", self.protocol, self.protocol_version, self.status_code, self.status_text);
                 Ok(String::from(format!("{}\r\nContent-Length: {}\r\n\r\n{}", status_line, contents.len(), contents)))
             },
+            ResponseType::TEXT => {
+                if let Ok(contents) = String::from_utf8(self.body.clone()) {
+                    let status_line = format!("{}/{} {} {}", self.protocol, self.protocol_version, self.status_code, self.status_text);
+                    Ok(String::from(format!("{}\r\nContent-Length: {}\r\n\r\n{}", status_line, contents.len(), contents)))
+                } else {
+                    Err("unable to turn u8 vector into a string".into())
+                }
+            },
             _ => {
                 Err(format!("could not send response with this type: {:?}", self.response_type).into())
             }
