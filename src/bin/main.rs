@@ -38,50 +38,40 @@ impl Server for HttpServer {
         stream.read(&mut buffer)?;
 
         let req = self.input_parser.parse_request(&buffer);
-        println!("{:?}", req);
 
-        let mut response = HttpResponse::default();
         if let Ok(req_data) = req {
-            response.protocol = req_data.protocol;
-            response.protocol_version = req_data.protocol_version;
-        }
-
-        let get = b"GET / HTTP/1.1\r\n";
-        let post = b"POST / HTTP/1.1\r\n";
-        let put = b"PUT / HTTP/1.1\r\n";
-
-        if buffer.starts_with(get) {
-            response.status_code = 200;
-            response.response_data = ResponseData::FILE {
-                file_name: String::from("./static/html/index.html"),
-            };
-        } else if buffer.starts_with(post) {
-            response.status_code = 201;
-            response.response_data = ResponseData::TEXT {
-                text: "Hello world\n".into(),
-            };
-        } else if buffer.starts_with(put) {
-            response.status_code = 200;
-            // The b marks it as a bytestring
-            // The r marks it as a raw string literal
-            // Together this is a raw string literal in bytes format
-            response.response_data = ResponseData::JSON {
-                body: br#"{"message": "Hello, world!", "status": "success"}"#.into(),
-            };
-        } else {
-            response.status_code = 404;
-            response.response_data = ResponseData::FILE {
-                file_name: String::from("./static/html/404.html"),
-            };
-        };
-
-        if let Ok(res) = response.response_data() {
-            stream.write(res.as_bytes())?;
-            stream.flush()?;
-            if let Ok(elapsed) = start_time.elapsed() {
-                println!("handled request in {}ms", elapsed.as_millis());
+            let key = HttpServer::route_key(req_data.clone().method.into(), req_data.path.clone());
+            if let Some(handler) = self.routes.get(&key) {
+                let mut response = handler(req_data.clone());
+                response.protocol = req_data.protocol;
+                response.protocol_version = req_data.protocol_version;
+                if let Ok(res) = response.response_data() {
+                    stream.write(res.as_bytes())?;
+                    stream.flush()?;
+                    if let Ok(elapsed) = start_time.elapsed() {
+                        println!("handled request in {}ms", elapsed.as_millis());
+                    }
+                }
+            } else {
+                // Handles fallback case if nothing matches, then we want a default 
+                // not found page.
+                let mut response = HttpResponse::default();
+                response.protocol = req_data.protocol;
+                response.protocol_version = req_data.protocol_version;
+                response.status_code = 200;
+                response.response_data = ResponseData::FILE {
+                    file_name: String::from("./static/html/404.html"),
+                };
+                if let Ok(res) = response.response_data() {
+                    stream.write(res.as_bytes())?;
+                    stream.flush()?;
+                    if let Ok(elapsed) = start_time.elapsed() {
+                        println!("handled request in {}ms", elapsed.as_millis());
+                    }
+                }
             }
         }
+
         Ok(())
     }
 }
@@ -148,13 +138,30 @@ fn text_handler(req: HttpRequest) -> HttpResponse {
     res
 }
 
+fn json_handler(req: HttpRequest) -> HttpResponse {
+    let mut res = HttpResponse::default();
+    println!("{}", req.body);
+    res.status_code = 201;
+    res.response_data = ResponseData::JSON { body:   br#"{"message": "Hello, world!", "status": "success"}"#.into()};
+    res
+}
+
+fn file_handler(req: HttpRequest) -> HttpResponse {
+    let mut res = HttpResponse::default();
+    res.status_code = 200;
+    res.response_data = ResponseData::FILE { file_name: "./static/html/index.html".into() };
+    res
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind("127.0.0.1:7878")?;
     let pool = ThreadPool::new(4);
     let server = Arc::new(Mutex::new(HttpServer::new()));
     
     // Register all the routes.
-    server.lock().unwrap().register(HttpMethod::GET, "/".to_string(), Box::new(text_handler));
+    server.lock().unwrap().register(HttpMethod::POST, "/".to_string(), Box::new(text_handler));
+    server.lock().unwrap().register(HttpMethod::GET, "/".to_string(), Box::new(file_handler));
+    server.lock().unwrap().register(HttpMethod::PUT, "/".to_string(), Box::new(json_handler));
     println!("Here all the registered HTTP handlers: {:?}", server.lock().unwrap().routes.keys());
 
     for stream in listener.incoming() {

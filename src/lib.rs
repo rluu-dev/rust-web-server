@@ -97,7 +97,7 @@ impl ThreadPool {
 
 /* Input parser */
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct HttpRequest {
     pub method: String,
     pub path: String,
@@ -107,7 +107,7 @@ pub struct HttpRequest {
     pub body: serde_json::Value,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct HttpRequestHeaders {
     host: String,
     connection: String,
