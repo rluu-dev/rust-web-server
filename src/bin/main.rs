@@ -1,11 +1,13 @@
-use std::fs;
+use std::collections::HashMap;
+use std::fmt;
 use std::io::prelude::*;
 use std::net::TcpListener;
 use std::net::TcpStream;
-use std::thread;
-use std::time::{Duration, SystemTime};
+use std::sync::Arc;
+use std::time::{SystemTime};
 use web_server::HttpParser;
-use web_server::HttpResponse;
+use web_server::{HttpResponse, HttpRequest};
+use std::sync::Mutex;
 use web_server::ResponseData;
 use web_server::ThreadPool;
 
@@ -14,15 +16,17 @@ pub trait Server {
     fn serve(&self, stream: TcpStream) -> Result<(), Box<dyn std::error::Error>>;
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct HttpServer {
     input_parser: HttpParser,
+    routes: HashMap<String, Arc<dyn Fn(HttpRequest) -> HttpResponse + Send + Sync>>,
 }
 
 impl HttpServer {
     fn new() -> Self {
         HttpServer {
             input_parser: HttpParser(),
+            routes: HashMap::new()
         }
     }
 }
@@ -82,15 +86,83 @@ impl Server for HttpServer {
     }
 }
 
+#[derive(Debug)]
+pub enum HttpMethod {
+    UNKNOWN,
+    GET,
+    POST,
+    PUT,
+    PATCH,
+    DELETE
+}
+
+impl fmt::Display for HttpMethod {
+    // Implements the stringified version of these enums.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let method_str = match self {
+            HttpMethod::GET => "GET",
+            HttpMethod::POST => "POST",
+            HttpMethod::PUT => "PUT",
+            HttpMethod::PATCH => "PATCH",
+            HttpMethod::DELETE => "DELETE",
+            _ => "UNKNOWN"
+        };
+        write!(f, "{}", method_str)
+    }
+}
+
+impl From<String> for HttpMethod {
+    fn from(method: String) -> Self { 
+        match method.to_uppercase().as_str() {
+            "GET" => HttpMethod::GET,
+            "POST" => HttpMethod::POST,
+            "PUT" => HttpMethod::PUT,
+            "PATCH" => HttpMethod::PATCH,
+            "DELETE" => HttpMethod::DELETE,
+            _ => HttpMethod::UNKNOWN
+        }
+     }
+}
+
+impl HttpServer {
+    // register registers routes to handler functions.
+    pub fn register(
+        &mut self,
+        method: HttpMethod,
+        path_pattern: String,
+        handler: Box<dyn Fn(HttpRequest) -> HttpResponse + Send + Sync>,
+    ) {
+       self.routes.insert(HttpServer::route_key(method, path_pattern), handler.into());
+    }
+
+    fn route_key(method: HttpMethod, path_pattern: String) -> String {
+        format!("{} {}", method, path_pattern)
+    }
+}
+
+fn text_handler(req: HttpRequest) -> HttpResponse {
+    println!("inside the text handler");
+    let mut res = HttpResponse::default();
+    res.status_code = 200;
+    res.response_data = ResponseData::TEXT { text: "hello world this is a text handler".into() };
+    res
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind("127.0.0.1:7878")?;
     let pool = ThreadPool::new(4);
-    let server = HttpServer::new();
+    let server = Arc::new(Mutex::new(HttpServer::new()));
+    
+    // Register all the routes.
+    server.lock().unwrap().register(HttpMethod::GET, "/".to_string(), Box::new(text_handler));
+    println!("Here all the registered HTTP handlers: {:?}", server.lock().unwrap().routes.keys());
 
     for stream in listener.incoming() {
         let stream = stream.unwrap();
+        let server = server.clone();
+
         pool.execute(move || {
-            if let Err(err) = server.serve(stream) {
+            if let Err(err) = server.lock().unwrap().serve(stream) {
                 println!("Error handling conn: {}", err.to_string())
             }
         });

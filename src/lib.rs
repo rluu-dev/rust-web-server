@@ -219,7 +219,7 @@ impl Default for ResponseData {
 }
 
 /* Response Writer */
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct HttpResponse {
     pub protocol: String,
     pub protocol_version: String,
