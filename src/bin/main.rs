@@ -10,6 +10,7 @@ use web_server::{HttpResponse, HttpRequest};
 use std::sync::Mutex;
 use web_server::ResponseData;
 use web_server::ThreadPool;
+use web_server::{file_handler, json_handler, text_handler};
 
 // Handler is the trait for anything that can handle a connection.
 pub trait Server {
@@ -128,29 +129,6 @@ impl HttpServer {
     fn route_key(method: HttpMethod, path_pattern: String) -> String {
         format!("{} {}", method, path_pattern)
     }
-}
-
-fn text_handler(req: HttpRequest) -> HttpResponse {
-    println!("inside the text handler");
-    let mut res = HttpResponse::default();
-    res.status_code = 200;
-    res.response_data = ResponseData::TEXT { text: "hello world this is a text handler".into() };
-    res
-}
-
-fn json_handler(req: HttpRequest) -> HttpResponse {
-    let mut res = HttpResponse::default();
-    println!("{}", req.body);
-    res.status_code = 201;
-    res.response_data = ResponseData::JSON { body:   br#"{"message": "Hello, world!", "status": "success"}"#.into()};
-    res
-}
-
-fn file_handler(req: HttpRequest) -> HttpResponse {
-    let mut res = HttpResponse::default();
-    res.status_code = 200;
-    res.response_data = ResponseData::FILE { file_name: "./static/html/index.html".into() };
-    res
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

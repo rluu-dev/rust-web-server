@@ -6,6 +6,9 @@ use std::{
     thread,
 };
 
+mod handlers;
+pub use handlers::*; 
+
 /**
  * Async workers
  */
