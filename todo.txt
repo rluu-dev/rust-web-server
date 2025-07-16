@@ -1,2 +1,3 @@
-- Handle routing to specialized functions based on req params
 - Support various input types like XML or JSON or text
+- Support middlewares
+- Support structured type coercion

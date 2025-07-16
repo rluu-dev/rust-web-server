@@ -1,0 +1,196 @@
+use std::fs;
+
+#[derive(Debug, Default, Clone)]
+pub struct HttpRequest {
+    pub method: String,
+    pub path: String,
+    pub protocol: String,
+    pub protocol_version: String,
+    pub headers: HttpRequestHeaders,
+    pub body: serde_json::Value,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct HttpRequestHeaders {
+    host: String,
+    connection: String,
+    content_type: String,
+    accepted_encodings: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+pub struct HttpParser();
+
+impl HttpParser {
+    pub fn new() -> Self {
+        HttpParser()
+    }
+
+    // TODO: add in ability to parse body as varied types.
+    pub fn parse_request(&self, buf: &[u8]) -> Result<HttpRequest, String> {
+        let data_str = String::from_utf8_lossy(&buf);
+        println!("{}", data_str);
+        let mut req = HttpRequest::default();
+
+        // Parse the headers.
+        for line in data_str.split("\r\n") {
+            if line.is_empty() {
+                println!("End of headers");
+                break;
+            }
+            println!("Line: {}", line);
+            if line.contains("HTTP") {
+                let mut protocol_line = line.split_whitespace();
+                if let Some(method) = protocol_line.next() {
+                    req.method = method.to_string();
+                }
+
+                if let Some(path) = protocol_line.next() {
+                    req.path = path.to_string();
+                }
+
+                if let Some(version) = protocol_line.next() {
+                    let version = version.split_once("/");
+                    if let Some(version_data) = version {
+                        req.protocol = version_data.0.to_string();
+                        req.protocol_version = version_data.1.to_string();
+                    }
+                }
+            } else if line.contains("Host:") {
+                let host_data = line.split_once(":");
+                if let Some(host_parts) = host_data {
+                    req.headers.host = host_parts.1.trim().to_string();
+                }
+            } else if line.contains("Content-Type:") {
+                let data = line.split_once(":");
+                if let Some(parts) = data {
+                    req.headers.content_type = parts.1.trim().to_string();
+                }
+            } else if line.contains("Connection:") {
+                let data = line.split_once(":");
+                if let Some(parts) = data {
+                    req.headers.connection = parts.1.trim().to_string();
+                }
+            } else if line.contains("Accept-Encoding:") {
+                let data = line.split_once(":");
+                if let Some(parts) = data {
+                    req.headers.accepted_encodings = parts
+                        .1
+                        .trim()
+                        .split(",")
+                        .map(|s| s.trim().to_string())
+                        .collect();
+                }
+            } else {
+                println!("no rule for line {}", line)
+            }
+        }
+
+        // TODO: make this line by line parsing more efficient later.
+        // Parse the body
+        let parts: Vec<&str> = data_str.splitn(2, "\r\n\r\n").collect();
+        if let Some(body_part) = parts.get(1) {
+            // Just a note that "body_part" leaves trailing '\0' null bytes that need
+            // to be trimmed, hence why we do trim_end_matches.
+            if req.headers.content_type == "application/json"
+                && let Ok(json_body) =
+                    serde_json::from_str::<serde_json::Value>(body_part.trim_end_matches('\0'))
+            {
+                req.body = json_body;
+            }
+        }
+
+        Ok(req)
+    }
+}
+
+// ResponseData is the type of response and data
+// given to the user.
+#[derive(Debug)]
+pub enum ResponseData {
+    TEXT { text: Vec<u8> },
+    JSON { body: Vec<u8> },
+    FILE { file_name: String },
+}
+
+impl Default for ResponseData {
+    fn default() -> Self {
+        Self::JSON {
+            body: Vec::<u8>::new(),
+        }
+    }
+}
+
+/* Response Writer */
+#[derive(Default, Debug)]
+pub struct HttpResponse {
+    pub protocol: String,
+    pub protocol_version: String,
+    pub status_code: u16,
+    pub status_text: String,
+    pub response_data: ResponseData,
+}
+
+impl HttpResponse {
+    pub fn response_data(&self) -> Result<String, Box<dyn std::error::Error>> {
+        // Match on the reference so that we borrow, instead of move.
+        match &self.response_data {
+            ResponseData::FILE { file_name } => {
+                let contents = fs::read_to_string(file_name.clone())?;
+                let status_line = format!(
+                    "{}/{} {} {}",
+                    self.protocol, self.protocol_version, self.status_code, self.status_text
+                );
+                Ok(String::from(format!(
+                    "{}\r\nContent-Length: {}\r\n\r\n{}",
+                    status_line,
+                    contents.len(),
+                    contents
+                )))
+            }
+            ResponseData::TEXT { text } => {
+                if let Ok(contents) = String::from_utf8(text.clone()) {
+                    let status_line = format!(
+                        "{}/{} {} {}",
+                        self.protocol, self.protocol_version, self.status_code, self.status_text
+                    );
+                    Ok(String::from(format!(
+                        "{}\r\nContent-Length: {}\r\n\r\n{}",
+                        status_line,
+                        contents.len(),
+                        contents
+                    )))
+                } else {
+                    Err("unable to turn u8 vector into a string".into())
+                }
+            }
+            ResponseData::JSON { body } => match String::from_utf8(body.clone()) {
+                Ok(json_str) => match serde_json::from_str::<serde_json::Value>(&json_str) {
+                    Ok(json_val) => {
+                        let pretty = serde_json::to_string_pretty(&json_val)?;
+                        let status_line = format!(
+                            "{}/{} {} {}",
+                            self.protocol,
+                            self.protocol_version,
+                            self.status_code,
+                            self.status_text
+                        );
+                        Ok(format!(
+                            "{}\r\nContent-Length: {}\r\n\r\n{}",
+                            status_line,
+                            pretty.len(),
+                            pretty
+                        ))
+                    }
+                    Err(e) => Err(format!("Invalid JSON: {}", e).into()),
+                },
+                Err(_) => Err("Unable to turn u8 vector into a UTF-8 string".into()),
+            },
+            _ => Err(format!(
+                "could not send response with this type: {:?}",
+                self.response_data
+            )
+            .into()),
+        }
+    }
+}
