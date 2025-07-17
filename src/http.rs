@@ -1,8 +1,9 @@
-use std::fs;
+use std::{collections::HashMap, fs};
 
 #[derive(Debug, Default, Clone)]
 pub struct HttpRequest {
     pub method: String,
+    pub query_params: HashMap<String, String>,
     pub path: String,
     pub protocol: String,
     pub protocol_version: String,
@@ -25,11 +26,34 @@ impl HttpParser {
     pub fn new() -> Self {
         HttpParser()
     }
+    
+    // parse_path_and_query_params parses the path and query params from the full path.
+    fn parse_path_and_query_params(&self, full_path: &str) -> (String, HashMap<String, String>) {
+        let mut path = String::from(full_path);
+        let mut query_params = HashMap::<String, String>::new();
+
+        let (path_pre, params ) = split_from_first_slash_to_last_delim(full_path);
+        path = String::from(path_pre);
+
+        if let Some(parameters) = params {
+            let split_params: Vec<&str> = parameters.split("&").collect();
+            for item in split_params {
+                let single_param: Vec<&str> = item.split("=").collect();
+                if single_param.len() == 2 {
+                    if let Some(key) = single_param.get(0)  && let Some(value) = single_param.get(1) {
+                        query_params.insert(String::from(*key), String::from(*value));
+                    };
+                }
+            }
+
+        }
+
+        (path.clone(), query_params)
+    }
 
     // TODO: add in ability to parse body as varied types.
     pub fn parse_request(&self, buf: &[u8]) -> Result<HttpRequest, String> {
         let data_str = String::from_utf8_lossy(&buf);
-        println!("{}", data_str);
         let mut req = HttpRequest::default();
 
         // Parse the headers.
@@ -46,7 +70,9 @@ impl HttpParser {
                 }
 
                 if let Some(path) = protocol_line.next() {
+                    let (path, query_params) = self.parse_path_and_query_params(path);
                     req.path = path.to_string();
+                    req.query_params = query_params;
                 }
 
                 if let Some(version) = protocol_line.next() {
@@ -100,8 +126,42 @@ impl HttpParser {
             }
         }
 
+        println!("{:?}", req);
         Ok(req)
     }
+}
+
+// This method splits from the first slash to the last delimiter
+// that way we can actually get the final path and end query param args.
+fn split_from_first_slash_to_last_delim(s: &str) -> (&str, Option<String>) {
+    let start = match s.find('/') {
+        Some(idx) => idx,
+        None => return ("", None),
+    };
+
+    let end_slash = s.rfind('/');
+    let end_qmark = s.find('?');
+
+    let end = match (end_slash, end_qmark) {
+        (Some(slash), Some(q)) => slash.max(q),
+        (Some(slash), None) => slash,
+        (None, Some(q)) => q,
+        (None, None) => s.len() - 1,
+    };
+
+    let mut head = &s[start..=end];
+    let tail = if end + 1 < s.len() {
+        Some(s[end + 1..].to_string())
+    } else {
+        None
+    };
+
+    // We strip the query parameter delimiter since we don't
+    // need this.
+    if head.ends_with("?") {
+        head = head.trim_end_matches('?');
+    }
+    (head, tail)
 }
 
 // ResponseData is the type of response and data

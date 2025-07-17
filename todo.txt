@@ -1,3 +1,4 @@
+- Add testing for parsing
 - Support various input types like XML or JSON or text
 - Support middlewares
 - Support structured type coercion
