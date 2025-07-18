@@ -18,6 +18,7 @@ pub struct HttpRequestHeaders {
     connection: String,
     content_type: String,
     accepted_encodings: Vec<String>,
+    additional_headers: HashMap<String, String>,
 }
 
 #[derive(Clone, Copy)]
@@ -122,7 +123,17 @@ impl HttpParser {
                         .collect();
                 }
             } else {
-                println!("no rule for line {}", line)
+                // Handles additional headers and puts them into a relevant hashmap, so that
+                // folks can key off untyped header data that we don't care about as a 
+                // framework.
+                if let Some((key, value)) = line.split_once(':') {
+                    req.headers.additional_headers.insert(
+                        key.trim().to_string(),
+                        value.trim().to_string(),
+                    );
+                } else {
+                    println!("No rule for line: {}", line);
+                }
             }
         }
         req
