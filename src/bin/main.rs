@@ -71,6 +71,9 @@ impl Server for HttpServer {
                     }
                 }
             }
+        } else {
+            // TODO: more robust handling here to do if else if Err.
+            println!("Failure to handle request.")
         }
 
         Ok(())

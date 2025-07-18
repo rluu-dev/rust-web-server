@@ -1,4 +1,5 @@
 use std::{collections::HashMap, fs};
+use serde_json::Value;
 
 #[derive(Debug, Default, Clone)]
 pub struct HttpRequest {
@@ -52,6 +53,20 @@ impl HttpParser {
             }
         }
         (path, query_params)
+    }
+
+    // parse_body parses the body coming in.
+    fn parse_body(&self, content_type: &str, data_str: &str) -> Result<Value, Box<(dyn std::error::Error + 'static)>> {
+        let parts: Vec<&str> = data_str.splitn(2, "\r\n\r\n").collect();
+        if let Some(body_part) = parts.get(1) {
+            // Just a note that "body_part" leaves trailing '\0' null bytes that need
+            // to be trimmed, hence why we do trim_end_matches.
+            if content_type == "application/json" {
+                return Ok(serde_json::from_str::<serde_json::Value>(body_part.trim_end_matches('\0'))?)
+            }
+            // TODO: handle other data types.
+        } // TODO: handle case where there is just no body and that's ok.
+        Err(format!("could not parse body type: {}", content_type).into())
     }
     
 
@@ -115,57 +130,16 @@ impl HttpParser {
                 println!("no rule for line {}", line)
             }
         }
-
-        // TODO: make this line by line parsing more efficient later.
         // Parse the body
-        let parts: Vec<&str> = data_str.splitn(2, "\r\n\r\n").collect();
-        if let Some(body_part) = parts.get(1) {
-            // Just a note that "body_part" leaves trailing '\0' null bytes that need
-            // to be trimmed, hence why we do trim_end_matches.
-            if req.headers.content_type == "application/json"
-                && let Ok(json_body) =
-                    serde_json::from_str::<serde_json::Value>(body_part.trim_end_matches('\0'))
-            {
-                req.body = json_body;
-            }
+        if let Ok(parsed_body) = self.parse_body(&req.headers.content_type, &data_str) {
+            req.body = parsed_body
+        } else {
+            return Err("failed to parse body".into())
         }
 
         println!("{:?}", req);
         Ok(req)
     }
-}
-
-// This method splits from the first slash to the last delimiter
-// that way we can actually get the final path and end query param args.
-fn split_from_first_slash_to_last_delim(s: &str) -> (&str, Option<String>) {
-    let start = match s.find('/') {
-        Some(idx) => idx,
-        None => return ("", None),
-    };
-
-    let end_slash = s.rfind('/');
-    let end_qmark = s.find('?');
-
-    let end = match (end_slash, end_qmark) {
-        (Some(slash), Some(q)) => slash.max(q),
-        (Some(slash), None) => slash,
-        (None, Some(q)) => q,
-        (None, None) => s.len() - 1,
-    };
-
-    let mut head = &s[start..=end];
-    let tail = if end + 1 < s.len() {
-        Some(s[end + 1..].to_string())
-    } else {
-        None
-    };
-
-    // We strip the query parameter delimiter since we don't
-    // need this.
-    if head.ends_with("?") {
-        head = head.trim_end_matches('?');
-    }
-    (head, tail)
 }
 
 // ResponseData is the type of response and data
