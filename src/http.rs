@@ -29,27 +29,31 @@ impl HttpParser {
     
     // parse_path_and_query_params parses the path and query params from the full path.
     fn parse_path_and_query_params(&self, full_path: &str) -> (String, HashMap<String, String>) {
-        let mut path = String::from(full_path);
-        let mut query_params = HashMap::<String, String>::new();
-
-        let (path_pre, params ) = split_from_first_slash_to_last_delim(full_path);
-        path = String::from(path_pre);
-
-        if let Some(parameters) = params {
-            let split_params: Vec<&str> = parameters.split("&").collect();
-            for item in split_params {
-                let single_param: Vec<&str> = item.split("=").collect();
-                if single_param.len() == 2 {
-                    if let Some(key) = single_param.get(0)  && let Some(value) = single_param.get(1) {
-                        query_params.insert(String::from(*key), String::from(*value));
-                    };
+        let (mut path, query_str_opt) = match full_path.split_once('?') {
+            Some((p, q)) => (p.to_string(), Some(q)),
+            None => (full_path.to_string(), None),
+        };
+    
+        let mut query_params = HashMap::new();
+    
+        if let Some(params_str) = query_str_opt {
+            for pair in params_str.split('&') {
+                let mut kv = pair.splitn(2, '=');
+                if let (Some(k), Some(v)) = (kv.next(), kv.next()) {
+                    query_params.insert(k.to_string(), v.to_string());
                 }
             }
-
         }
-
-        (path.clone(), query_params)
+    
+        // Strip trailing suffixes but only if it's a non-empty path.
+        if path.len() > 1 && path.ends_with("/") {
+            if let Some(new_path) = path.strip_suffix("/") {
+                path = new_path.into();
+            }
+        }
+        (path, query_params)
     }
+    
 
     // TODO: add in ability to parse body as varied types.
     pub fn parse_request(&self, buf: &[u8]) -> Result<HttpRequest, String> {
@@ -251,6 +255,60 @@ impl HttpResponse {
                 self.response_data
             )
             .into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct PathQueryTestCase {
+        input: String,
+        expected_path: String,
+        expected_query_params: HashMap<String, String>
+    }
+
+    #[test]
+    fn test_parse_path_query_param_test() {
+        let test_cases = vec![
+            PathQueryTestCase {
+                input: "/?user=123&group=456".into(),
+                expected_path: "/".into(),
+                expected_query_params: HashMap::from([("user".into(), "123".into()), ("group".into(), "456".into())])
+            },
+            PathQueryTestCase {
+                input: "/".into(),
+                expected_path: "/".into(),
+                expected_query_params: HashMap::new()
+            },
+            PathQueryTestCase {
+                input: "/user?referrer_id=12".into(),
+                expected_path: "/user".into(),
+                expected_query_params: HashMap::from([("referrer_id".into(), "12".into())])
+            },
+            PathQueryTestCase {
+                input: "/user?".into(),
+                expected_path: "/user".into(),
+                expected_query_params: HashMap::new()
+            },
+            PathQueryTestCase {
+                input: "/user".into(),
+                expected_path: "/user".into(),
+                expected_query_params: HashMap::new()
+            },
+            PathQueryTestCase {
+                input: "/user/12345/posts/10/".into(),
+                expected_path: "/user/12345/posts/10".into(),
+                expected_query_params: HashMap::new()
+            },
+        ];
+
+        let parser = HttpParser::new();
+        for tc in test_cases {
+            let (actual_path, actual_query_params) = parser.parse_path_and_query_params(&tc.input);
+            assert_eq!(actual_path, tc.expected_path);
+            assert_eq!(actual_query_params, tc.expected_query_params);
         }
     }
 }
