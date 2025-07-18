@@ -68,14 +68,9 @@ impl HttpParser {
         } // TODO: handle case where there is just no body and that's ok.
         Err(format!("could not parse body type: {}", content_type).into())
     }
-    
 
-    // TODO: add in ability to parse body as varied types.
-    pub fn parse_request(&self, buf: &[u8]) -> Result<HttpRequest, String> {
-        let data_str = String::from_utf8_lossy(&buf);
-        let mut req = HttpRequest::default();
-
-        // Parse the headers.
+    // parse_headers parses the headers into the request.
+    fn parse_headers<'a>(&self, data_str: &str, req: &'a mut HttpRequest) -> &'a HttpRequest {
         for line in data_str.split("\r\n") {
             if line.is_empty() {
                 println!("End of headers");
@@ -130,6 +125,18 @@ impl HttpParser {
                 println!("no rule for line {}", line)
             }
         }
+        req
+    }
+
+    // TODO: add in ability to parse body as varied types.
+    pub fn parse_request(&self, buf: &[u8]) -> Result<HttpRequest, String> {
+        let data_str = String::from_utf8_lossy(&buf);
+        let mut req = HttpRequest::default();
+
+        // Parse the headers into the mutable request struct. The reason is
+        // the amount of data fields we need to update here.
+        self.parse_headers(&data_str, &mut req);
+        
         // Parse the body
         if let Ok(parsed_body) = self.parse_body(&req.headers.content_type, &data_str) {
             req.body = parsed_body
