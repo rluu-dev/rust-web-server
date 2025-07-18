@@ -264,6 +264,7 @@ mod tests {
     use super::*;
 
     struct PathQueryTestCase {
+        name: String,
         input: String,
         expected_path: String,
         expected_query_params: HashMap<String, String>
@@ -273,31 +274,37 @@ mod tests {
     fn test_parse_path_query_param_test() {
         let test_cases = vec![
             PathQueryTestCase {
+                name: "empty path and multiple query params".into(),
                 input: "/?user=123&group=456".into(),
                 expected_path: "/".into(),
                 expected_query_params: HashMap::from([("user".into(), "123".into()), ("group".into(), "456".into())])
             },
             PathQueryTestCase {
+                name: "empty path no query params".into(),
                 input: "/".into(),
                 expected_path: "/".into(),
                 expected_query_params: HashMap::new()
             },
             PathQueryTestCase {
+                name: "non-empty path with one query param".into(),
                 input: "/user?referrer_id=12".into(),
                 expected_path: "/user".into(),
                 expected_query_params: HashMap::from([("referrer_id".into(), "12".into())])
             },
             PathQueryTestCase {
+                name: "non-empty path with a query param marker but no params".into(),
                 input: "/user?".into(),
                 expected_path: "/user".into(),
                 expected_query_params: HashMap::new()
             },
             PathQueryTestCase {
+                name: "non-empty path with no query params".into(),
                 input: "/user".into(),
                 expected_path: "/user".into(),
                 expected_query_params: HashMap::new()
             },
             PathQueryTestCase {
+                name: "very long path".into(),
                 input: "/user/12345/posts/10/".into(),
                 expected_path: "/user/12345/posts/10".into(),
                 expected_query_params: HashMap::new()
@@ -307,8 +314,8 @@ mod tests {
         let parser = HttpParser::new();
         for tc in test_cases {
             let (actual_path, actual_query_params) = parser.parse_path_and_query_params(&tc.input);
-            assert_eq!(actual_path, tc.expected_path);
-            assert_eq!(actual_query_params, tc.expected_query_params);
+            assert_eq!(actual_path, tc.expected_path, "Failed path on test case: {}", tc.name);
+            assert_eq!(actual_query_params, tc.expected_query_params, "Failed query params on test case: {}", tc.name);
         }
     }
 }
