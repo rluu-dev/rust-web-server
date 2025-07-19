@@ -65,7 +65,7 @@ impl HttpParser {
             if content_type == "application/json" {
                 return Ok(serde_json::from_str::<serde_json::Value>(body_part.trim_end_matches('\0'))?)
             }
-            // TODO: handle other data types.
+            // TODO: handle other data types: urlform encoded, gzipped, etc.
         } // TODO: handle case where there is just no body and that's ok.
         Err(format!("could not parse body type: {}", content_type).into())
     }
@@ -308,6 +308,66 @@ mod tests {
             let (actual_path, actual_query_params) = parser.parse_path_and_query_params(&tc.input);
             assert_eq!(actual_path, tc.expected_path, "Failed path on test case: {}", tc.name);
             assert_eq!(actual_query_params, tc.expected_query_params, "Failed query params on test case: {}", tc.name);
+        }
+    }
+
+    struct ParseBodyTestCase {
+        name: String,
+        input_type: String,
+        input_str: String,
+        expected_body: Result<Value, Box<(dyn std::error::Error + 'static)>>,
+    }
+    use serde_json::json;
+
+    #[test]
+    fn test_parse_body() {
+        let test_cases = vec![
+            ParseBodyTestCase {
+                name: "json".into(),
+                input_type: "application/json".into(),
+                input_str: "POST /api HTTP/1.1\r\n\
+Host: example.com\r\n\
+Content-Type: application/json\r\n\
+Content-Length: 53\r\n\
+\r\n\
+{\n  \"name\": \"John Doe\",\n  \"email\": \"john@example.com\"\n}".into(),
+                expected_body: Ok(json!({
+                    "name": "John Doe",
+                    "email": "john@example.com"
+                })),
+            },
+            ParseBodyTestCase {
+                name: "unsupported content type".into(),
+                input_type: "application/x-www-form-urlencoded".into(),
+                input_str: "POST /api HTTP/1.1\r\n\
+            Host: example.com\r\n\
+            Content-Type: application/x-www-form-urlencoded\r\n\
+            Content-Length: 13\r\n\
+            \r\n\
+            name=JohnDoe".into(),
+                expected_body: Err("could not parse body type: application/x-www-form-urlencoded".into()),
+            },
+        ];
+
+        // The data needs to be in this format.
+        // TODO: make a helper to get this valid test data.
+        for tc in test_cases {
+            let parser = HttpParser::new();
+            let actual = parser.parse_body(&tc.input_type, &tc.input_str);
+            if actual.is_ok() {
+                assert_eq!(tc.expected_body.unwrap(), actual.unwrap(), "Failed body check on test case: {}", tc.name);
+            } else {
+                let expected_err = tc.expected_body.as_ref().unwrap_err().to_string();
+                let actual_err = actual.as_ref().unwrap_err().to_string();
+
+                assert!(
+                    actual_err.contains(&expected_err),
+                    "Expected error containing: {:?}, got: {:?} (Test case: {})",
+                    expected_err,
+                    actual_err,
+                    tc.name
+                );
+            }
         }
     }
 }
