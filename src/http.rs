@@ -1,6 +1,14 @@
 use serde_json::Value;
 use std::{collections::HashMap, fs};
 
+#[derive(Debug, Default, Clone, PartialEq)]
+pub enum RequestBody {
+    #[default]
+    RAW_TEXT,
+    JSON { value: serde_json::Value },
+    FORM_URL_ENCODED { value: HashMap<String, String>}
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct HttpRequest {
     pub method: String,
@@ -9,7 +17,7 @@ pub struct HttpRequest {
     pub protocol: String,
     pub protocol_version: String,
     pub headers: HttpRequestHeaders,
-    pub body: serde_json::Value,
+    pub body: RequestBody,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -61,15 +69,19 @@ impl HttpParser {
         &self,
         content_type: &str,
         data_str: &str,
-    ) -> Result<Value, Box<(dyn std::error::Error + 'static)>> {
+    ) -> Result<RequestBody, Box<(dyn std::error::Error + 'static)>> {
         let parts: Vec<&str> = data_str.splitn(2, "\r\n\r\n").collect();
         if let Some(body_part) = parts.get(1) {
             // Just a note that "body_part" leaves trailing '\0' null bytes that need
             // to be trimmed, hence why we do trim_end_matches.
             if content_type == "application/json" {
-                return Ok(serde_json::from_str::<serde_json::Value>(
-                    body_part.trim_end_matches('\0'),
-                )?);
+                return Ok(RequestBody::JSON {
+                    value: serde_json::from_str::<serde_json::Value>(
+                        body_part.trim_end_matches('\0'),
+                    )?,
+                });                
+            } else if content_type == "application/x-www-form-urlencoded" {
+
             }
             // TODO: handle other data types: urlform encoded, gzipped, etc.
         } // TODO: handle case where there is just no body and that's ok.
@@ -144,7 +156,6 @@ impl HttpParser {
         req
     }
 
-    // TODO: add in ability to parse body as varied types.
     pub fn parse_request(&self, buf: &[u8]) -> Result<HttpRequest, String> {
         let data_str = String::from_utf8_lossy(&buf);
         let mut req = HttpRequest::default();
@@ -335,7 +346,7 @@ mod tests {
             name: String,
             input_type: String,
             input_str: String,
-            expected_body: Result<Value, Box<(dyn std::error::Error + 'static)>>,
+            expected_body: Result<RequestBody, Box<(dyn std::error::Error + 'static)>>,
         }
         use serde_json::json;
 
@@ -352,10 +363,12 @@ mod tests {
     \r\n\
     {\n  \"name\": \"John Doe\",\n  \"email\": \"john@example.com\"\n}"
                         .into(),
-                    expected_body: Ok(json!({
-                        "name": "John Doe",
-                        "email": "john@example.com"
-                    })),
+                    expected_body: Ok(RequestBody::JSON {
+                        value: json!({
+                            "name": "John Doe",
+                            "email": "john@example.com"
+                        }),
+                    }),
                 },
                 ParseBodyTestCase {
                     name: "unsupported content type".into(),

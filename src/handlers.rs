@@ -12,7 +12,7 @@ pub fn text_handler(_: HttpRequest) -> HttpResponse {
 
 pub fn json_handler(req: HttpRequest) -> HttpResponse {
     let mut res = HttpResponse::default();
-    println!("{}", req.body);
+    println!("{:?}", req.body);
     res.status_code = 201;
     res.response_data = ResponseData::JSON {
         body: br#"{"message": "Hello, world!", "status": "success"}"#.into(),
