@@ -1,6 +1,7 @@
-- Add testing for rest of parser
+- Support various input types like XML or JSON or text
+- Support various response types
 - Add test for HTTP responser
 
-- Support various input types like XML or JSON or text
+
 - Support middlewares
 - Support structured type coercion

@@ -260,340 +260,449 @@ impl HttpResponse {
 mod tests {
     use super::*;
 
-    struct PathQueryTestCase {
-        name: String,
-        input: String,
-        expected_path: String,
-        expected_query_params: HashMap<String, String>,
-    }
+    mod parser_tests {
+        use super::*;
 
-    #[test]
-    fn test_parse_path_query_param_test() {
-        let test_cases = vec![
-            PathQueryTestCase {
-                name: "empty path and multiple query params".into(),
-                input: "/?user=123&group=456".into(),
-                expected_path: "/".into(),
-                expected_query_params: HashMap::from([
-                    ("user".into(), "123".into()),
-                    ("group".into(), "456".into()),
-                ]),
-            },
-            PathQueryTestCase {
-                name: "empty path no query params".into(),
-                input: "/".into(),
-                expected_path: "/".into(),
-                expected_query_params: HashMap::new(),
-            },
-            PathQueryTestCase {
-                name: "non-empty path with one query param".into(),
-                input: "/user?referrer_id=12".into(),
-                expected_path: "/user".into(),
-                expected_query_params: HashMap::from([("referrer_id".into(), "12".into())]),
-            },
-            PathQueryTestCase {
-                name: "non-empty path with a query param marker but no params".into(),
-                input: "/user?".into(),
-                expected_path: "/user".into(),
-                expected_query_params: HashMap::new(),
-            },
-            PathQueryTestCase {
-                name: "non-empty path with no query params".into(),
-                input: "/user".into(),
-                expected_path: "/user".into(),
-                expected_query_params: HashMap::new(),
-            },
-            PathQueryTestCase {
-                name: "very long path".into(),
-                input: "/user/12345/posts/10/".into(),
-                expected_path: "/user/12345/posts/10".into(),
-                expected_query_params: HashMap::new(),
-            },
-        ];
-
-        let parser = HttpParser::new();
-        for tc in test_cases {
-            let (actual_path, actual_query_params) = parser.parse_path_and_query_params(&tc.input);
-            assert_eq!(
-                actual_path, tc.expected_path,
-                "Failed path on test case: {}",
-                tc.name
-            );
-            assert_eq!(
-                actual_query_params, tc.expected_query_params,
-                "Failed query params on test case: {}",
-                tc.name
-            );
+        struct PathQueryTestCase {
+            name: String,
+            input: String,
+            expected_path: String,
+            expected_query_params: HashMap<String, String>,
         }
-    }
-
-    struct ParseBodyTestCase {
-        name: String,
-        input_type: String,
-        input_str: String,
-        expected_body: Result<Value, Box<(dyn std::error::Error + 'static)>>,
-    }
-    use serde_json::json;
-
-    #[test]
-    fn test_parse_body() {
-        let test_cases = vec![
-            ParseBodyTestCase {
-                name: "json".into(),
-                input_type: "application/json".into(),
-                input_str: "POST /api HTTP/1.1\r\n\
-Host: example.com\r\n\
-Content-Type: application/json\r\n\
-Content-Length: 53\r\n\
-\r\n\
-{\n  \"name\": \"John Doe\",\n  \"email\": \"john@example.com\"\n}"
-                    .into(),
-                expected_body: Ok(json!({
-                    "name": "John Doe",
-                    "email": "john@example.com"
-                })),
-            },
-            ParseBodyTestCase {
-                name: "unsupported content type".into(),
-                input_type: "application/x-www-form-urlencoded".into(),
-                input_str: "POST /api HTTP/1.1\r\n\
-            Host: example.com\r\n\
-            Content-Type: application/x-www-form-urlencoded\r\n\
-            Content-Length: 13\r\n\
-            \r\n\
-            name=JohnDoe"
-                    .into(),
-                expected_body: Err(
-                    "could not parse body type: application/x-www-form-urlencoded".into(),
-                ),
-            },
-        ];
-
-        // The data needs to be in this format.
-        // TODO: make a helper to get this valid test data.
-        for tc in test_cases {
+    
+        #[test]
+        fn test_parse_path_query_param_test() {
+            let test_cases = vec![
+                PathQueryTestCase {
+                    name: "empty path and multiple query params".into(),
+                    input: "/?user=123&group=456".into(),
+                    expected_path: "/".into(),
+                    expected_query_params: HashMap::from([
+                        ("user".into(), "123".into()),
+                        ("group".into(), "456".into()),
+                    ]),
+                },
+                PathQueryTestCase {
+                    name: "empty path no query params".into(),
+                    input: "/".into(),
+                    expected_path: "/".into(),
+                    expected_query_params: HashMap::new(),
+                },
+                PathQueryTestCase {
+                    name: "non-empty path with one query param".into(),
+                    input: "/user?referrer_id=12".into(),
+                    expected_path: "/user".into(),
+                    expected_query_params: HashMap::from([("referrer_id".into(), "12".into())]),
+                },
+                PathQueryTestCase {
+                    name: "non-empty path with a query param marker but no params".into(),
+                    input: "/user?".into(),
+                    expected_path: "/user".into(),
+                    expected_query_params: HashMap::new(),
+                },
+                PathQueryTestCase {
+                    name: "non-empty path with no query params".into(),
+                    input: "/user".into(),
+                    expected_path: "/user".into(),
+                    expected_query_params: HashMap::new(),
+                },
+                PathQueryTestCase {
+                    name: "very long path".into(),
+                    input: "/user/12345/posts/10/".into(),
+                    expected_path: "/user/12345/posts/10".into(),
+                    expected_query_params: HashMap::new(),
+                },
+            ];
+    
             let parser = HttpParser::new();
-            let actual = parser.parse_body(&tc.input_type, &tc.input_str);
-            if actual.is_ok() {
+            for tc in test_cases {
+                let (actual_path, actual_query_params) = parser.parse_path_and_query_params(&tc.input);
                 assert_eq!(
-                    tc.expected_body.unwrap(),
-                    actual.unwrap(),
-                    "Failed body check on test case: {}",
+                    actual_path, tc.expected_path,
+                    "Failed path on test case: {}",
                     tc.name
                 );
-            } else {
-                let expected_err = tc.expected_body.as_ref().unwrap_err().to_string();
-                let actual_err = actual.as_ref().unwrap_err().to_string();
-
-                assert!(
-                    actual_err.contains(&expected_err),
-                    "Expected error containing: {:?}, got: {:?} (Test case: {})",
-                    expected_err,
-                    actual_err,
+                assert_eq!(
+                    actual_query_params, tc.expected_query_params,
+                    "Failed query params on test case: {}",
+                    tc.name
+                );
+            }
+        }
+    
+        struct ParseBodyTestCase {
+            name: String,
+            input_type: String,
+            input_str: String,
+            expected_body: Result<Value, Box<(dyn std::error::Error + 'static)>>,
+        }
+        use serde_json::json;
+    
+        #[test]
+        fn test_parse_body() {
+            let test_cases = vec![
+                ParseBodyTestCase {
+                    name: "json".into(),
+                    input_type: "application/json".into(),
+                    input_str: "POST /api HTTP/1.1\r\n\
+    Host: example.com\r\n\
+    Content-Type: application/json\r\n\
+    Content-Length: 53\r\n\
+    \r\n\
+    {\n  \"name\": \"John Doe\",\n  \"email\": \"john@example.com\"\n}"
+                        .into(),
+                    expected_body: Ok(json!({
+                        "name": "John Doe",
+                        "email": "john@example.com"
+                    })),
+                },
+                ParseBodyTestCase {
+                    name: "unsupported content type".into(),
+                    input_type: "application/x-www-form-urlencoded".into(),
+                    input_str: "POST /api HTTP/1.1\r\n\
+                Host: example.com\r\n\
+                Content-Type: application/x-www-form-urlencoded\r\n\
+                Content-Length: 13\r\n\
+                \r\n\
+                name=JohnDoe"
+                        .into(),
+                    expected_body: Err(
+                        "could not parse body type: application/x-www-form-urlencoded".into(),
+                    ),
+                },
+            ];
+    
+            // The data needs to be in this format.
+            // TODO: make a helper to get this valid test data.
+            for tc in test_cases {
+                let parser = HttpParser::new();
+                let actual = parser.parse_body(&tc.input_type, &tc.input_str);
+                if actual.is_ok() {
+                    assert_eq!(
+                        tc.expected_body.unwrap(),
+                        actual.unwrap(),
+                        "Failed body check on test case: {}",
+                        tc.name
+                    );
+                } else {
+                    let expected_err = tc.expected_body.as_ref().unwrap_err().to_string();
+                    let actual_err = actual.as_ref().unwrap_err().to_string();
+    
+                    assert!(
+                        actual_err.contains(&expected_err),
+                        "Expected error containing: {:?}, got: {:?} (Test case: {})",
+                        expected_err,
+                        actual_err,
+                        tc.name
+                    );
+                }
+            }
+        }
+    
+        #[derive(Debug)]
+        struct ParseHeadersTestCase {
+            name: String,
+            input_str: String,
+            expected_method: String,
+            expected_path: String,
+            expected_query_params: HashMap<String, String>,
+            expected_protocol: String,
+            expected_protocol_version: String,
+            expected_headers: HttpRequestHeaders,
+        }
+    
+        #[test]
+        fn test_parse_headers() {
+            let test_cases = vec![
+                ParseHeadersTestCase {
+                    name: "GET with query params and standard headers".into(),
+                    input_str: "GET /search?q=rust&lang=en HTTP/1.1\r\n\
+    Host: example.com\r\n\
+    Content-Type: text/plain\r\n\
+    Connection: keep-alive\r\n\
+    Accept-Encoding: gzip, deflate\r\n\r\n"
+                        .into(),
+                    expected_method: "GET".into(),
+                    expected_path: "/search".into(),
+                    expected_query_params: HashMap::from([
+                        ("q".into(), "rust".into()),
+                        ("lang".into(), "en".into()),
+                    ]),
+                    expected_protocol: "HTTP".into(),
+                    expected_protocol_version: "1.1".into(),
+                    expected_headers: HttpRequestHeaders {
+                        host: "example.com".into(),
+                        content_type: "text/plain".into(),
+                        connection: "keep-alive".into(),
+                        accepted_encodings: vec!["gzip".into(), "deflate".into()],
+                        additional_headers: HashMap::new(),
+                    },
+                },
+                ParseHeadersTestCase {
+                    name: "POST with extra headers".into(),
+                    input_str: "POST /submit HTTP/2.0\r\n\
+    Host: foo.test\r\n\
+    Content-Type: application/json\r\n\
+    X-Custom-Header: Value123\r\n\
+    Another-One: Yes\r\n\r\n"
+                        .into(),
+                    expected_method: "POST".into(),
+                    expected_path: "/submit".into(),
+                    expected_query_params: HashMap::new(),
+                    expected_protocol: "HTTP".into(),
+                    expected_protocol_version: "2.0".into(),
+                    expected_headers: HttpRequestHeaders {
+                        host: "foo.test".into(),
+                        content_type: "application/json".into(),
+                        connection: "".into(),
+                        accepted_encodings: vec![],
+                        additional_headers: HashMap::from([
+                            ("X-Custom-Header".into(), "Value123".into()),
+                            ("Another-One".into(), "Yes".into()),
+                        ]),
+                    },
+                },
+                ParseHeadersTestCase {
+                    name: "request line only".into(),
+                    input_str: "GET /index.html HTTP/1.1\r\n\r\n".into(),
+                    expected_method: "GET".into(),
+                    expected_path: "/index.html".into(),
+                    expected_query_params: HashMap::new(),
+                    expected_protocol: "HTTP".into(),
+                    expected_protocol_version: "1.1".into(),
+                    expected_headers: HttpRequestHeaders {
+                        host: "".into(),
+                        content_type: "".into(),
+                        connection: "".into(),
+                        accepted_encodings: vec![],
+                        additional_headers: HashMap::new(),
+                    },
+                },
+                ParseHeadersTestCase {
+                    name: "host and connection only".into(),
+                    input_str: "HEAD /status HTTP/1.0\r\n\
+                Host: status.local\r\n\
+                Connection: close\r\n\r\n"
+                        .into(),
+                    expected_method: "HEAD".into(),
+                    expected_path: "/status".into(),
+                    expected_query_params: HashMap::new(),
+                    expected_protocol: "HTTP".into(),
+                    expected_protocol_version: "1.0".into(),
+                    expected_headers: HttpRequestHeaders {
+                        host: "status.local".into(),
+                        content_type: "".into(),
+                        connection: "close".into(),
+                        accepted_encodings: vec![],
+                        additional_headers: HashMap::new(),
+                    },
+                },
+                ParseHeadersTestCase {
+                    name: "accept-encoding with extra spaces".into(),
+                    input_str: "GET /gzip HTTP/1.1\r\n\
+                Host: enc.test\r\n\
+                Accept-Encoding:  gzip ,  br , deflate  \r\n\r\n"
+                        .into(),
+                    expected_method: "GET".into(),
+                    expected_path: "/gzip".into(),
+                    expected_query_params: HashMap::new(),
+                    expected_protocol: "HTTP".into(),
+                    expected_protocol_version: "1.1".into(),
+                    expected_headers: HttpRequestHeaders {
+                        host: "enc.test".into(),
+                        content_type: "".into(),
+                        connection: "".into(),
+                        accepted_encodings: vec!["gzip".into(), "br".into(), "deflate".into()],
+                        additional_headers: HashMap::new(),
+                    },
+                },
+                ParseHeadersTestCase {
+                    name: "extra custom header".into(),
+                    input_str: "GET /x HTTP/1.1\r\n\
+                Host: x.com\r\n\
+                X-Request-ID: abc-123\r\n\r\n"
+                        .into(),
+                    expected_method: "GET".into(),
+                    expected_path: "/x".into(),
+                    expected_query_params: HashMap::new(),
+                    expected_protocol: "HTTP".into(),
+                    expected_protocol_version: "1.1".into(),
+                    expected_headers: HttpRequestHeaders {
+                        host: "x.com".into(),
+                        content_type: "".into(),
+                        connection: "".into(),
+                        accepted_encodings: vec![],
+                        additional_headers: HashMap::from([
+                            ("X-Request-ID".into(), "abc-123".into())
+                        ]),
+                    },
+                },
+                ParseHeadersTestCase {
+                    name: "full headers with query string".into(),
+                    input_str: "POST /submit?form=feedback&lang=zh HTTP/1.1\r\n\
+                Host: forms.io\r\n\
+                Content-Type: application/x-www-form-urlencoded\r\n\
+                Connection: keep-alive\r\n\
+                Accept-Encoding: gzip\r\n\
+                X-Forwarded-For: 192.0.2.1\r\n\r\n"
+                        .into(),
+                    expected_method: "POST".into(),
+                    expected_path: "/submit".into(),
+                    expected_query_params: HashMap::from([
+                        ("form".into(), "feedback".into()),
+                        ("lang".into(), "zh".into()),
+                    ]),
+                    expected_protocol: "HTTP".into(),
+                    expected_protocol_version: "1.1".into(),
+                    expected_headers: HttpRequestHeaders {
+                        host: "forms.io".into(),
+                        content_type: "application/x-www-form-urlencoded".into(),
+                        connection: "keep-alive".into(),
+                        accepted_encodings: vec!["gzip".into()],
+                        additional_headers: HashMap::from([
+                            ("X-Forwarded-For".into(), "192.0.2.1".into())
+                        ]),
+                    },
+                }                             
+            ];
+    
+            for tc in test_cases {
+                let parser = HttpParser::new();
+                let mut req = HttpRequest::default();
+                let req = parser.parse_headers(&tc.input_str, &mut req);
+    
+                assert_eq!(
+                    req.method, tc.expected_method,
+                    "Method mismatch in: {}",
+                    tc.name
+                );
+                assert_eq!(req.path, tc.expected_path, "Path mismatch in: {}", tc.name);
+                assert_eq!(
+                    req.query_params, tc.expected_query_params,
+                    "Query params mismatch in: {}",
+                    tc.name
+                );
+                assert_eq!(
+                    req.protocol, tc.expected_protocol,
+                    "Protocol mismatch in: {}",
+                    tc.name
+                );
+                assert_eq!(
+                    req.protocol_version, tc.expected_protocol_version,
+                    "Protocol version mismatch in: {}",
+                    tc.name
+                );
+                assert_eq!(
+                    req.headers, tc.expected_headers,
+                    "Header mismatch in: {}",
                     tc.name
                 );
             }
         }
     }
 
-    #[derive(Debug)]
-    struct ParseHeadersTestCase {
-        name: String,
-        input_str: String,
-        expected_method: String,
-        expected_path: String,
-        expected_query_params: HashMap<String, String>,
-        expected_protocol: String,
-        expected_protocol_version: String,
-        expected_headers: HttpRequestHeaders,
-    }
-
-    #[test]
-    fn test_parse_headers() {
-        let test_cases = vec![
-            ParseHeadersTestCase {
-                name: "GET with query params and standard headers".into(),
-                input_str: "GET /search?q=rust&lang=en HTTP/1.1\r\n\
-Host: example.com\r\n\
-Content-Type: text/plain\r\n\
-Connection: keep-alive\r\n\
-Accept-Encoding: gzip, deflate\r\n\r\n"
-                    .into(),
-                expected_method: "GET".into(),
-                expected_path: "/search".into(),
-                expected_query_params: HashMap::from([
-                    ("q".into(), "rust".into()),
-                    ("lang".into(), "en".into()),
-                ]),
-                expected_protocol: "HTTP".into(),
-                expected_protocol_version: "1.1".into(),
-                expected_headers: HttpRequestHeaders {
-                    host: "example.com".into(),
-                    content_type: "text/plain".into(),
-                    connection: "keep-alive".into(),
-                    accepted_encodings: vec!["gzip".into(), "deflate".into()],
-                    additional_headers: HashMap::new(),
-                },
-            },
-            ParseHeadersTestCase {
-                name: "POST with extra headers".into(),
-                input_str: "POST /submit HTTP/2.0\r\n\
-Host: foo.test\r\n\
-Content-Type: application/json\r\n\
-X-Custom-Header: Value123\r\n\
-Another-One: Yes\r\n\r\n"
-                    .into(),
-                expected_method: "POST".into(),
-                expected_path: "/submit".into(),
-                expected_query_params: HashMap::new(),
-                expected_protocol: "HTTP".into(),
-                expected_protocol_version: "2.0".into(),
-                expected_headers: HttpRequestHeaders {
-                    host: "foo.test".into(),
-                    content_type: "application/json".into(),
-                    connection: "".into(),
-                    accepted_encodings: vec![],
-                    additional_headers: HashMap::from([
-                        ("X-Custom-Header".into(), "Value123".into()),
-                        ("Another-One".into(), "Yes".into()),
-                    ]),
-                },
-            },
-            ParseHeadersTestCase {
-                name: "request line only".into(),
-                input_str: "GET /index.html HTTP/1.1\r\n\r\n".into(),
-                expected_method: "GET".into(),
-                expected_path: "/index.html".into(),
-                expected_query_params: HashMap::new(),
-                expected_protocol: "HTTP".into(),
-                expected_protocol_version: "1.1".into(),
-                expected_headers: HttpRequestHeaders {
-                    host: "".into(),
-                    content_type: "".into(),
-                    connection: "".into(),
-                    accepted_encodings: vec![],
-                    additional_headers: HashMap::new(),
-                },
-            },
-            ParseHeadersTestCase {
-                name: "host and connection only".into(),
-                input_str: "HEAD /status HTTP/1.0\r\n\
-            Host: status.local\r\n\
-            Connection: close\r\n\r\n"
-                    .into(),
-                expected_method: "HEAD".into(),
-                expected_path: "/status".into(),
-                expected_query_params: HashMap::new(),
-                expected_protocol: "HTTP".into(),
-                expected_protocol_version: "1.0".into(),
-                expected_headers: HttpRequestHeaders {
-                    host: "status.local".into(),
-                    content_type: "".into(),
-                    connection: "close".into(),
-                    accepted_encodings: vec![],
-                    additional_headers: HashMap::new(),
-                },
-            },
-            ParseHeadersTestCase {
-                name: "accept-encoding with extra spaces".into(),
-                input_str: "GET /gzip HTTP/1.1\r\n\
-            Host: enc.test\r\n\
-            Accept-Encoding:  gzip ,  br , deflate  \r\n\r\n"
-                    .into(),
-                expected_method: "GET".into(),
-                expected_path: "/gzip".into(),
-                expected_query_params: HashMap::new(),
-                expected_protocol: "HTTP".into(),
-                expected_protocol_version: "1.1".into(),
-                expected_headers: HttpRequestHeaders {
-                    host: "enc.test".into(),
-                    content_type: "".into(),
-                    connection: "".into(),
-                    accepted_encodings: vec!["gzip".into(), "br".into(), "deflate".into()],
-                    additional_headers: HashMap::new(),
-                },
-            },
-            ParseHeadersTestCase {
-                name: "extra custom header".into(),
-                input_str: "GET /x HTTP/1.1\r\n\
-            Host: x.com\r\n\
-            X-Request-ID: abc-123\r\n\r\n"
-                    .into(),
-                expected_method: "GET".into(),
-                expected_path: "/x".into(),
-                expected_query_params: HashMap::new(),
-                expected_protocol: "HTTP".into(),
-                expected_protocol_version: "1.1".into(),
-                expected_headers: HttpRequestHeaders {
-                    host: "x.com".into(),
-                    content_type: "".into(),
-                    connection: "".into(),
-                    accepted_encodings: vec![],
-                    additional_headers: HashMap::from([
-                        ("X-Request-ID".into(), "abc-123".into())
-                    ]),
-                },
-            },
-            ParseHeadersTestCase {
-                name: "full headers with query string".into(),
-                input_str: "POST /submit?form=feedback&lang=zh HTTP/1.1\r\n\
-            Host: forms.io\r\n\
-            Content-Type: application/x-www-form-urlencoded\r\n\
-            Connection: keep-alive\r\n\
-            Accept-Encoding: gzip\r\n\
-            X-Forwarded-For: 192.0.2.1\r\n\r\n"
-                    .into(),
-                expected_method: "POST".into(),
-                expected_path: "/submit".into(),
-                expected_query_params: HashMap::from([
-                    ("form".into(), "feedback".into()),
-                    ("lang".into(), "zh".into()),
-                ]),
-                expected_protocol: "HTTP".into(),
-                expected_protocol_version: "1.1".into(),
-                expected_headers: HttpRequestHeaders {
-                    host: "forms.io".into(),
-                    content_type: "application/x-www-form-urlencoded".into(),
-                    connection: "keep-alive".into(),
-                    accepted_encodings: vec!["gzip".into()],
-                    additional_headers: HashMap::from([
-                        ("X-Forwarded-For".into(), "192.0.2.1".into())
-                    ]),
-                },
-            }                             
-        ];
-
-        for tc in test_cases {
-            let parser = HttpParser::new();
-            let mut req = HttpRequest::default();
-            let req = parser.parse_headers(&tc.input_str, &mut req);
-
-            assert_eq!(
-                req.method, tc.expected_method,
-                "Method mismatch in: {}",
-                tc.name
-            );
-            assert_eq!(req.path, tc.expected_path, "Path mismatch in: {}", tc.name);
-            assert_eq!(
-                req.query_params, tc.expected_query_params,
-                "Query params mismatch in: {}",
-                tc.name
-            );
-            assert_eq!(
-                req.protocol, tc.expected_protocol,
-                "Protocol mismatch in: {}",
-                tc.name
-            );
-            assert_eq!(
-                req.protocol_version, tc.expected_protocol_version,
-                "Protocol version mismatch in: {}",
-                tc.name
-            );
-            assert_eq!(
-                req.headers, tc.expected_headers,
-                "Header mismatch in: {}",
-                tc.name
-            );
+    /* Test cases for the HTTP responser. */
+    mod responser_tests {
+        use super::*;
+        use std::io::Write;
+        use tempfile::NamedTempFile;
+    
+        fn base_response() -> HttpResponse {
+            HttpResponse {
+                protocol: "HTTP".into(),
+                protocol_version: "1.1".into(),
+                status_code: 200,
+                status_text: "OK".into(),
+                ..Default::default()
+            }
         }
-    }
+    
+        #[test]
+        fn test_text_valid_utf8() {
+            let mut res = base_response();
+            res.response_data = ResponseData::TEXT {
+                text: b"Hello, world!".to_vec(),
+            };
+    
+            let output = res.response_data().unwrap();
+            let expected = "HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nHello, world!";
+            assert_eq!(output, expected);
+        }
+    
+        #[test]
+        fn test_text_invalid_utf8() {
+            let mut res = base_response();
+            res.response_data = ResponseData::TEXT {
+                text: vec![0xff, 0xfe, 0xfd], // invalid UTF-8
+            };
+    
+            let err = res.response_data().unwrap_err();
+            assert!(err.to_string().contains("unable to turn u8 vector into a string"));
+        }
+    
+        #[test]
+        fn test_json_valid() {
+            let mut res = base_response();
+            let raw_json = br#"{"name": "ChatGPT", "status": "ok"}"#.to_vec();
+            res.response_data = ResponseData::JSON { body: raw_json };
+    
+            let output = res.response_data().unwrap();
+    
+            let pretty_json = "{\n  \"name\": \"ChatGPT\",\n  \"status\": \"ok\"\n}";
+            let expected = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
+                pretty_json.len(),
+                pretty_json
+            );
+    
+            assert_eq!(output, expected);
+        }
+    
+        #[test]
+        fn test_json_invalid_json_structure() {
+            let mut res = base_response();
+            let invalid_json = br#"{"name": "ChatGPT""#.to_vec(); // Missing closing brace
+            res.response_data = ResponseData::JSON { body: invalid_json };
+    
+            let err = res.response_data().unwrap_err();
+            assert!(err.to_string().contains("Invalid JSON"));
+        }
+    
+        #[test]
+        fn test_json_invalid_utf8() {
+            let mut res = base_response();
+            res.response_data = ResponseData::JSON {
+                body: vec![0xff, 0xfe],
+            };
+    
+            let err = res.response_data().unwrap_err();
+            assert!(err.to_string().contains("Unable to turn u8 vector into a UTF-8 string"));
+        }
+    
+        #[test]
+        fn test_file_success() {
+            let mut temp_file = NamedTempFile::new().unwrap();
+            write!(temp_file, "file response body").unwrap();
+            let path = temp_file.path().to_str().unwrap().to_string();
+    
+            let mut res = base_response();
+            res.response_data = ResponseData::FILE { file_name: path };
+    
+            let output = res.response_data().unwrap();
+            println!("{}", output);
+            assert!(output.contains("file response body"));
+            assert!(output.contains("Content-Length: 18"));
+        }
+    
+        #[test]
+        fn test_file_not_found() {
+            let mut res = base_response();
+            res.response_data = ResponseData::FILE {
+                file_name: "nonexistent_file.txt".into(),
+            };
+    
+            let err = res.response_data().unwrap_err();
+            assert!(err.to_string().contains("No such file"));
+        }
+    }  
 }
