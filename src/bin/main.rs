@@ -4,12 +4,12 @@ use std::io::prelude::*;
 use std::net::TcpListener;
 use std::net::TcpStream;
 use std::sync::Arc;
-use std::time::{SystemTime};
-use web_server::HttpParser;
-use web_server::{HttpResponse, HttpRequest};
 use std::sync::Mutex;
+use std::time::SystemTime;
+use web_server::HttpParser;
 use web_server::ResponseData;
 use web_server::ThreadPool;
+use web_server::{HttpRequest, HttpResponse};
 use web_server::{file_handler, json_handler, text_handler};
 
 // Handler is the trait for anything that can handle a connection.
@@ -27,7 +27,7 @@ impl HttpServer {
     fn new() -> Self {
         HttpServer {
             input_parser: HttpParser(),
-            routes: HashMap::new()
+            routes: HashMap::new(),
         }
     }
 }
@@ -54,7 +54,7 @@ impl Server for HttpServer {
                     }
                 }
             } else {
-                // Handles fallback case if nothing matches, then we want a default 
+                // Handles fallback case if nothing matches, then we want a default
                 // not found page.
                 let mut response = HttpResponse::default();
                 response.protocol = req_data.protocol;
@@ -87,7 +87,7 @@ pub enum HttpMethod {
     POST,
     PUT,
     PATCH,
-    DELETE
+    DELETE,
 }
 
 impl fmt::Display for HttpMethod {
@@ -99,23 +99,23 @@ impl fmt::Display for HttpMethod {
             HttpMethod::PUT => "PUT",
             HttpMethod::PATCH => "PATCH",
             HttpMethod::DELETE => "DELETE",
-            _ => "UNKNOWN"
+            _ => "UNKNOWN",
         };
         write!(f, "{}", method_str)
     }
 }
 
 impl From<String> for HttpMethod {
-    fn from(method: String) -> Self { 
+    fn from(method: String) -> Self {
         match method.to_uppercase().as_str() {
             "GET" => HttpMethod::GET,
             "POST" => HttpMethod::POST,
             "PUT" => HttpMethod::PUT,
             "PATCH" => HttpMethod::PATCH,
             "DELETE" => HttpMethod::DELETE,
-            _ => HttpMethod::UNKNOWN
+            _ => HttpMethod::UNKNOWN,
         }
-     }
+    }
 }
 
 impl HttpServer {
@@ -126,7 +126,8 @@ impl HttpServer {
         path_pattern: String,
         handler: Box<dyn Fn(HttpRequest) -> HttpResponse + Send + Sync>,
     ) {
-       self.routes.insert(HttpServer::route_key(method, path_pattern), handler.into());
+        self.routes
+            .insert(HttpServer::route_key(method, path_pattern), handler.into());
     }
 
     fn route_key(method: HttpMethod, path_pattern: String) -> String {
@@ -138,12 +139,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind("127.0.0.1:7878")?;
     let pool = ThreadPool::new(4);
     let server = Arc::new(Mutex::new(HttpServer::new()));
-    
+
     // Register all the routes.
-    server.lock().unwrap().register(HttpMethod::POST, "/".to_string(), Box::new(text_handler));
-    server.lock().unwrap().register(HttpMethod::GET, "/".to_string(), Box::new(file_handler));
-    server.lock().unwrap().register(HttpMethod::PUT, "/".to_string(), Box::new(json_handler));
-    println!("Here all the registered HTTP handlers: {:?}", server.lock().unwrap().routes.keys());
+    server
+        .lock()
+        .unwrap()
+        .register(HttpMethod::POST, "/".to_string(), Box::new(text_handler));
+    server
+        .lock()
+        .unwrap()
+        .register(HttpMethod::GET, "/".to_string(), Box::new(file_handler));
+    server
+        .lock()
+        .unwrap()
+        .register(HttpMethod::PUT, "/".to_string(), Box::new(json_handler));
+    println!(
+        "Here all the registered HTTP handlers: {:?}",
+        server.lock().unwrap().routes.keys()
+    );
 
     for stream in listener.incoming() {
         let stream = stream.unwrap();
