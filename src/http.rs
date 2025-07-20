@@ -1,12 +1,17 @@
 use std::{collections::HashMap, fs};
 use url::form_urlencoded;
 
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum RequestBody {
-    #[default]
-    RAW_TEXT,
-    JSON { value: serde_json::Value },
-    FORM_URL_ENCODED { value: HashMap<String, String>}
+    TextPlain { value: String },
+    Json { value: serde_json::Value },
+    FormUrlEncoded { value: HashMap<String, String> },
+}
+
+impl Default for RequestBody {
+    fn default() -> Self {
+        Self::TextPlain { value: "".into() }
+    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -75,13 +80,21 @@ impl HttpParser {
             // Just a note that "body_part" leaves trailing '\0' null bytes that need
             // to be trimmed, hence why we do trim_end_matches.
             if content_type == "application/json" {
-                return Ok(RequestBody::JSON {
+                return Ok(RequestBody::Json {
                     value: serde_json::from_str::<serde_json::Value>(
                         body_part.trim_end_matches('\0'),
                     )?,
-                });                
+                });
             } else if content_type == "application/x-www-form-urlencoded" {
-                return Ok(RequestBody::FORM_URL_ENCODED{value: form_urlencoded::parse(body_part.as_bytes()).into_owned().collect()});
+                return Ok(RequestBody::FormUrlEncoded {
+                    value: form_urlencoded::parse(body_part.as_bytes())
+                        .into_owned()
+                        .collect(),
+                });
+            } else if content_type == "text/plain" {
+                return Ok(RequestBody::TextPlain {
+                    value: body_part.trim_end_matches("\r\n").to_string(),
+                });
             }
             // TODO: handle other data types: urlform encoded, gzipped, etc.
         } // TODO: handle case where there is just no body and that's ok.
@@ -363,7 +376,7 @@ mod tests {
     \r\n\
     {\n  \"name\": \"John Doe\",\n  \"email\": \"john@example.com\"\n}"
                         .into(),
-                    expected_body: Ok(RequestBody::JSON {
+                    expected_body: Ok(RequestBody::Json {
                         value: json!({
                             "name": "John Doe",
                             "email": "john@example.com"
@@ -371,18 +384,44 @@ mod tests {
                     }),
                 },
                 ParseBodyTestCase {
-                    name: "unsupported content type".into(),
-                    input_type: "application/x-www-form-urlencoded".into(),
+                    name: "text plain data with carriage return and new line".into(),
+                    input_type: "text/plain".into(),
                     input_str: "POST /api HTTP/1.1\r\n\
                 Host: example.com\r\n\
-                Content-Type: application/x-www-form-urlencoded\r\n\
-                Content-Length: 13\r\n\
+                Content-Type: text/plain\r\n\
+                Content-Length: 11\r\n\
                 \r\n\
-                name=JohnDoe"
+                Hello World\r\n"
                         .into(),
-                    expected_body: Ok(RequestBody::FORM_URL_ENCODED { value: HashMap::from([
-                        ("name".into(), "JohnDoe".into()),
-                    ])}),
+                    expected_body: Ok(RequestBody::TextPlain {
+                        value: "Hello World".into(),
+                    }),
+                },
+                ParseBodyTestCase {
+                    name: "text plain data without carriage return and new line".into(),
+                    input_type: "text/plain".into(),
+                    input_str: "POST /api HTTP/1.1\r\n\
+                Host: example.com\r\n\
+                Content-Type: text/plain\r\n\
+                Content-Length: 11\r\n\
+                \r\n\
+                Hello World"
+                        .into(),
+                    expected_body: Ok(RequestBody::TextPlain {
+                        value: "Hello World".into(),
+                    }),
+                },
+                ParseBodyTestCase {
+                    name: "unsupported data type application/octet-stream".into(),
+                    input_type: "application/octet-stream".into(),
+                    input_str: "POST /api HTTP/1.1\r\n\
+                Host: example.com\r\n\
+                Content-Type: application/octet-stream\r\n\
+                Content-Length: 11\r\n\
+                \r\n\
+                abcd"
+                        .into(),
+                    expected_body: Err("could not parse body type: application/octet-stream".into()),
                 },
             ];
 
