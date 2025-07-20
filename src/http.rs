@@ -1,5 +1,5 @@
-use serde_json::Value;
 use std::{collections::HashMap, fs};
+use url::form_urlencoded;
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub enum RequestBody {
@@ -81,7 +81,7 @@ impl HttpParser {
                     )?,
                 });                
             } else if content_type == "application/x-www-form-urlencoded" {
-
+                return Ok(RequestBody::FORM_URL_ENCODED{value: form_urlencoded::parse(body_part.as_bytes()).into_owned().collect()});
             }
             // TODO: handle other data types: urlform encoded, gzipped, etc.
         } // TODO: handle case where there is just no body and that's ok.
@@ -380,9 +380,9 @@ mod tests {
                 \r\n\
                 name=JohnDoe"
                         .into(),
-                    expected_body: Err(
-                        "could not parse body type: application/x-www-form-urlencoded".into(),
-                    ),
+                    expected_body: Ok(RequestBody::FORM_URL_ENCODED { value: HashMap::from([
+                        ("name".into(), "JohnDoe".into()),
+                    ])}),
                 },
             ];
 
