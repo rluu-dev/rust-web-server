@@ -269,7 +269,7 @@ mod tests {
             expected_path: String,
             expected_query_params: HashMap<String, String>,
         }
-    
+
         #[test]
         fn test_parse_path_query_param_test() {
             let test_cases = vec![
@@ -313,10 +313,11 @@ mod tests {
                     expected_query_params: HashMap::new(),
                 },
             ];
-    
+
             let parser = HttpParser::new();
             for tc in test_cases {
-                let (actual_path, actual_query_params) = parser.parse_path_and_query_params(&tc.input);
+                let (actual_path, actual_query_params) =
+                    parser.parse_path_and_query_params(&tc.input);
                 assert_eq!(
                     actual_path, tc.expected_path,
                     "Failed path on test case: {}",
@@ -329,7 +330,7 @@ mod tests {
                 );
             }
         }
-    
+
         struct ParseBodyTestCase {
             name: String,
             input_type: String,
@@ -337,7 +338,7 @@ mod tests {
             expected_body: Result<Value, Box<(dyn std::error::Error + 'static)>>,
         }
         use serde_json::json;
-    
+
         #[test]
         fn test_parse_body() {
             let test_cases = vec![
@@ -371,7 +372,7 @@ mod tests {
                     ),
                 },
             ];
-    
+
             // The data needs to be in this format.
             // TODO: make a helper to get this valid test data.
             for tc in test_cases {
@@ -387,7 +388,7 @@ mod tests {
                 } else {
                     let expected_err = tc.expected_body.as_ref().unwrap_err().to_string();
                     let actual_err = actual.as_ref().unwrap_err().to_string();
-    
+
                     assert!(
                         actual_err.contains(&expected_err),
                         "Expected error containing: {:?}, got: {:?} (Test case: {})",
@@ -398,7 +399,7 @@ mod tests {
                 }
             }
         }
-    
+
         #[derive(Debug)]
         struct ParseHeadersTestCase {
             name: String,
@@ -410,7 +411,7 @@ mod tests {
             expected_protocol_version: String,
             expected_headers: HttpRequestHeaders,
         }
-    
+
         #[test]
         fn test_parse_headers() {
             let test_cases = vec![
@@ -532,9 +533,10 @@ mod tests {
                         content_type: "".into(),
                         connection: "".into(),
                         accepted_encodings: vec![],
-                        additional_headers: HashMap::from([
-                            ("X-Request-ID".into(), "abc-123".into())
-                        ]),
+                        additional_headers: HashMap::from([(
+                            "X-Request-ID".into(),
+                            "abc-123".into(),
+                        )]),
                     },
                 },
                 ParseHeadersTestCase {
@@ -559,18 +561,19 @@ mod tests {
                         content_type: "application/x-www-form-urlencoded".into(),
                         connection: "keep-alive".into(),
                         accepted_encodings: vec!["gzip".into()],
-                        additional_headers: HashMap::from([
-                            ("X-Forwarded-For".into(), "192.0.2.1".into())
-                        ]),
+                        additional_headers: HashMap::from([(
+                            "X-Forwarded-For".into(),
+                            "192.0.2.1".into(),
+                        )]),
                     },
-                }                             
+                },
             ];
-    
+
             for tc in test_cases {
                 let parser = HttpParser::new();
                 let mut req = HttpRequest::default();
                 let req = parser.parse_headers(&tc.input_str, &mut req);
-    
+
                 assert_eq!(
                     req.method, tc.expected_method,
                     "Method mismatch in: {}",
@@ -606,7 +609,7 @@ mod tests {
         use super::*;
         use std::io::Write;
         use tempfile::NamedTempFile;
-    
+
         fn base_response() -> HttpResponse {
             HttpResponse {
                 protocol: "HTTP".into(),
@@ -616,93 +619,99 @@ mod tests {
                 ..Default::default()
             }
         }
-    
+
         #[test]
         fn test_text_valid_utf8() {
             let mut res = base_response();
             res.response_data = ResponseData::TEXT {
                 text: b"Hello, world!".to_vec(),
             };
-    
+
             let output = res.response_data().unwrap();
             let expected = "HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nHello, world!";
             assert_eq!(output, expected);
         }
-    
+
         #[test]
         fn test_text_invalid_utf8() {
             let mut res = base_response();
             res.response_data = ResponseData::TEXT {
                 text: vec![0xff, 0xfe, 0xfd], // invalid UTF-8
             };
-    
+
             let err = res.response_data().unwrap_err();
-            assert!(err.to_string().contains("unable to turn u8 vector into a string"));
+            assert!(
+                err.to_string()
+                    .contains("unable to turn u8 vector into a string")
+            );
         }
-    
+
         #[test]
         fn test_json_valid() {
             let mut res = base_response();
             let raw_json = br#"{"name": "ChatGPT", "status": "ok"}"#.to_vec();
             res.response_data = ResponseData::JSON { body: raw_json };
-    
+
             let output = res.response_data().unwrap();
-    
+
             let pretty_json = "{\n  \"name\": \"ChatGPT\",\n  \"status\": \"ok\"\n}";
             let expected = format!(
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
                 pretty_json.len(),
                 pretty_json
             );
-    
+
             assert_eq!(output, expected);
         }
-    
+
         #[test]
         fn test_json_invalid_json_structure() {
             let mut res = base_response();
             let invalid_json = br#"{"name": "ChatGPT""#.to_vec(); // Missing closing brace
             res.response_data = ResponseData::JSON { body: invalid_json };
-    
+
             let err = res.response_data().unwrap_err();
             assert!(err.to_string().contains("Invalid JSON"));
         }
-    
+
         #[test]
         fn test_json_invalid_utf8() {
             let mut res = base_response();
             res.response_data = ResponseData::JSON {
                 body: vec![0xff, 0xfe],
             };
-    
+
             let err = res.response_data().unwrap_err();
-            assert!(err.to_string().contains("Unable to turn u8 vector into a UTF-8 string"));
+            assert!(
+                err.to_string()
+                    .contains("Unable to turn u8 vector into a UTF-8 string")
+            );
         }
-    
+
         #[test]
         fn test_file_success() {
             let mut temp_file = NamedTempFile::new().unwrap();
             write!(temp_file, "file response body").unwrap();
             let path = temp_file.path().to_str().unwrap().to_string();
-    
+
             let mut res = base_response();
             res.response_data = ResponseData::FILE { file_name: path };
-    
+
             let output = res.response_data().unwrap();
             println!("{}", output);
             assert!(output.contains("file response body"));
             assert!(output.contains("Content-Length: 18"));
         }
-    
+
         #[test]
         fn test_file_not_found() {
             let mut res = base_response();
             res.response_data = ResponseData::FILE {
                 file_name: "nonexistent_file.txt".into(),
             };
-    
+
             let err = res.response_data().unwrap_err();
             assert!(err.to_string().contains("No such file"));
         }
-    }  
+    }
 }

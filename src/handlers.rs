@@ -1,6 +1,6 @@
 use crate::{HttpRequest, HttpResponse, ResponseData};
 
-pub fn text_handler(req: HttpRequest) -> HttpResponse {
+pub fn text_handler(_: HttpRequest) -> HttpResponse {
     println!("inside the text handler");
     let mut res = HttpResponse::default();
     res.status_code = 200;
@@ -20,7 +20,7 @@ pub fn json_handler(req: HttpRequest) -> HttpResponse {
     res
 }
 
-pub fn file_handler(req: HttpRequest) -> HttpResponse {
+pub fn file_handler(_: HttpRequest) -> HttpResponse {
     let mut res = HttpResponse::default();
     res.status_code = 200;
     res.response_data = ResponseData::FILE {
