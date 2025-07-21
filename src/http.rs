@@ -1,9 +1,50 @@
+use std::fmt;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::{collections::HashMap, fs};
 use url::form_urlencoded;
 
+/* Server */
+#[derive(Debug)]
+pub enum HttpMethod {
+    UNKNOWN,
+    GET,
+    POST,
+    PUT,
+    PATCH,
+    DELETE,
+}
+
+impl fmt::Display for HttpMethod {
+    // Implements the stringified version of these enums.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let method_str = match self {
+            HttpMethod::GET => "GET",
+            HttpMethod::POST => "POST",
+            HttpMethod::PUT => "PUT",
+            HttpMethod::PATCH => "PATCH",
+            HttpMethod::DELETE => "DELETE",
+            _ => "UNKNOWN",
+        };
+        write!(f, "{}", method_str)
+    }
+}
+
+impl From<String> for HttpMethod {
+    fn from(method: String) -> Self {
+        match method.to_uppercase().as_str() {
+            "GET" => HttpMethod::GET,
+            "POST" => HttpMethod::POST,
+            "PUT" => HttpMethod::PUT,
+            "PATCH" => HttpMethod::PATCH,
+            "DELETE" => HttpMethod::DELETE,
+            _ => HttpMethod::UNKNOWN,
+        }
+    }
+}
+
+/* Parser */
 #[derive(Debug, Clone, PartialEq)]
 pub enum RequestBody {
     TextPlain {
@@ -398,6 +439,7 @@ impl HttpResponse {
     }
 }
 
+/* Tests */
 #[cfg(test)]
 mod tests {
     use super::*;

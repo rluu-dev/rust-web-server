@@ -1,141 +1,13 @@
-use std::collections::HashMap;
-use std::fmt;
-use std::io::prelude::*;
 use std::net::TcpListener;
-use std::net::TcpStream;
 use std::sync::Arc;
 use std::sync::Mutex;
-use uuid::Uuid;
-use web_server::HttpParser;
-use web_server::ResponseData;
 use web_server::ThreadPool;
-use web_server::{HttpRequest, HttpResponse, Handler};
+use web_server::{HttpMethod, HttpServer, Server};
 use web_server::{file_handler, json_handler, text_handler};
-use web_server::{logging_middleware};
 
-// Server is the trait for anything that can server requests.
-pub trait Server {
-    fn serve(&self, stream: TcpStream) -> Result<(), Box<dyn std::error::Error>>;
-}
-
-#[derive(Clone)]
-pub struct HttpServer {
-    input_parser: HttpParser,
-    routes: HashMap<String, Arc<Handler>>
-}
-
-impl HttpServer {
-    fn new() -> Self {
-        HttpServer {
-            input_parser: HttpParser(),
-            routes: HashMap::new(),
-        }
-    }
-}
-
-impl Server for HttpServer {
-    fn serve(&self, mut stream: TcpStream) -> Result<(), Box<dyn std::error::Error>> {
-        let mut buffer = [0; 8192];
-        stream.read(&mut buffer)?;
-
-        let req = self.input_parser.parse_request(&buffer);
-        if let Ok(mut req_data) = req {
-            // Assign ID for the request, so we can trace.
-            req_data.id = Uuid::now_v7().to_string();
-            let key = HttpServer::route_key(req_data.clone().method.into(), req_data.path.clone());
-            if let Some(handler) = self.routes.get(&key) {
-                let wrapped_handler = logging_middleware(handler.clone());
-                let mut response = wrapped_handler(req_data.clone()); 
-                response.protocol = req_data.protocol;
-                response.protocol_version = req_data.protocol_version;
-                if let Ok(res) = response.response_data() {
-                    stream.write(res.as_bytes())?;
-                    stream.flush()?;
-                }
-            } else {
-                // Handles fallback case if nothing matches, then we want a default
-                // not found page.
-                let mut response = HttpResponse::default();
-                response.protocol = req_data.protocol;
-                response.protocol_version = req_data.protocol_version;
-                response.status_code = 200;
-                response.response_data = ResponseData::FILE {
-                    file_name: String::from("./static/html/404.html"),
-                };
-                if let Ok(res) = response.response_data() {
-                    stream.write(res.as_bytes())?;
-                    stream.flush()?;
-                }
-            }
-        } else {
-            // TODO: more robust handling here to do if else if Err.
-            println!("Failure to handle request.")
-        }
-
-        Ok(())
-    }
-}
-
-#[derive(Debug)]
-pub enum HttpMethod {
-    UNKNOWN,
-    GET,
-    POST,
-    PUT,
-    PATCH,
-    DELETE,
-}
-
-impl fmt::Display for HttpMethod {
-    // Implements the stringified version of these enums.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let method_str = match self {
-            HttpMethod::GET => "GET",
-            HttpMethod::POST => "POST",
-            HttpMethod::PUT => "PUT",
-            HttpMethod::PATCH => "PATCH",
-            HttpMethod::DELETE => "DELETE",
-            _ => "UNKNOWN",
-        };
-        write!(f, "{}", method_str)
-    }
-}
-
-impl From<String> for HttpMethod {
-    fn from(method: String) -> Self {
-        match method.to_uppercase().as_str() {
-            "GET" => HttpMethod::GET,
-            "POST" => HttpMethod::POST,
-            "PUT" => HttpMethod::PUT,
-            "PATCH" => HttpMethod::PATCH,
-            "DELETE" => HttpMethod::DELETE,
-            _ => HttpMethod::UNKNOWN,
-        }
-    }
-}
-
-impl HttpServer {
-    // register registers routes to handler functions.
-    pub fn register(
-        &mut self,
-        method: HttpMethod,
-        path_pattern: String,
-        handler: Box<dyn Fn(HttpRequest) -> HttpResponse + Send + Sync>,
-    ) {
-        self.routes
-            .insert(HttpServer::route_key(method, path_pattern), handler.into());
-    }
-
-    fn route_key(method: HttpMethod, path_pattern: String) -> String {
-        format!("{} {}", method, path_pattern)
-    }
-}
-
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let listener = TcpListener::bind("127.0.0.1:7878")?;
-    let pool = ThreadPool::new(4);
-    let server = Arc::new(Mutex::new(HttpServer::new()));
-
+// register_routes registers all routes to their relevant handlers
+// which live in the the handlers.rs file.
+fn register_routes(server: &Arc<Mutex<HttpServer>>) -> () {
     // Register all the routes.
     server
         .lock()
@@ -153,6 +25,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Here all the registered HTTP handlers: {:?}",
         server.lock().unwrap().routes.keys()
     );
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let listener = TcpListener::bind("127.0.0.1:7878")?;
+    let pool = ThreadPool::new(4);
+    let server = Arc::new(Mutex::new(HttpServer::new()));
+    register_routes(&server);
 
     for stream in listener.incoming() {
         let stream = stream.unwrap();

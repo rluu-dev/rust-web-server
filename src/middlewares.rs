@@ -1,15 +1,12 @@
-
 use std::sync::Arc;
 
-use crate::{HttpRequest, Handler};
+use crate::{Handler, HttpRequest};
 
 // logging_middleware logs key details about the request, including
 // status code, elapsed time, and relevant path + params.
 use std::time::Instant;
 
-pub fn logging_middleware(
-    handler: Arc<Handler>,
-) -> Arc<Handler> {
+pub fn logging_middleware(handler: Arc<Handler>) -> Arc<Handler> {
     Arc::new(move |req: HttpRequest| {
         let start = Instant::now();
         let method = req.method.clone();
@@ -23,7 +20,7 @@ pub fn logging_middleware(
             &path,
             req.protocol,
             req.protocol_version,
-            req.query_params,       // If too verbose, consider summarizing or skipping
+            req.query_params, // If too verbose, consider summarizing or skipping
             trace_id,
         );
 
