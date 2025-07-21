@@ -5,7 +5,7 @@ use std::net::TcpListener;
 use std::net::TcpStream;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::time::SystemTime;
+use uuid::Uuid;
 use web_server::HttpParser;
 use web_server::ResponseData;
 use web_server::ThreadPool;
@@ -39,8 +39,9 @@ impl Server for HttpServer {
         stream.read(&mut buffer)?;
 
         let req = self.input_parser.parse_request(&buffer);
-
-        if let Ok(req_data) = req {
+        if let Ok(mut req_data) = req {
+            // Assign ID for the request, so we can trace.
+            req_data.id = Uuid::now_v7().to_string();
             let key = HttpServer::route_key(req_data.clone().method.into(), req_data.path.clone());
             if let Some(handler) = self.routes.get(&key) {
                 let wrapped_handler = logging_middleware(handler.clone());

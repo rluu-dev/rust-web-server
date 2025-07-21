@@ -37,6 +37,7 @@ impl Default for RequestBody {
 
 #[derive(Debug, Default, Clone)]
 pub struct HttpRequest {
+    pub id: String,
     pub method: String,
     pub query_params: HashMap<String, String>,
     pub path: String,
