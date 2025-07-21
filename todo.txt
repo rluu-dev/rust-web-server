@@ -1,4 +1,6 @@
-- Support various input types like XML or JSON or text
+- Support new types
+    - multi part uploads
+    - octet stream
 - Support various response types
 
 - Support middlewares

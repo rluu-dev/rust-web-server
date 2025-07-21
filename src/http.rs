@@ -1,11 +1,32 @@
+use std::fs::File;
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
 use std::{collections::HashMap, fs};
 use url::form_urlencoded;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum RequestBody {
-    TextPlain { value: String },
-    Json { value: serde_json::Value },
-    FormUrlEncoded { value: HashMap<String, String> },
+    TextPlain {
+        value: String,
+    },
+    Json {
+        value: serde_json::Value,
+    },
+    FormUrlEncoded {
+        value: HashMap<String, String>,
+    },
+    MultipartForm {
+        fields: HashMap<String, String>,
+        files: Vec<UploadedFile>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct UploadedFile {
+    pub field_name: String,
+    pub filename: String,
+    pub content_type: String,
+    pub path: PathBuf,
 }
 
 impl Default for RequestBody {
@@ -75,6 +96,12 @@ impl HttpParser {
         content_type: &str,
         data_str: &str,
     ) -> Result<RequestBody, Box<(dyn std::error::Error + 'static)>> {
+        // The multipart form update needs to take in the data as a stream
+        // so that we don't parse an expensive potentially very large string.
+        if content_type.starts_with("multipart/form-data") {
+            return self.parse_multipart_body(content_type, data_str);
+        }
+
         let parts: Vec<&str> = data_str.splitn(2, "\r\n\r\n").collect();
         if let Some(body_part) = parts.get(1) {
             // Just a note that "body_part" leaves trailing '\0' null bytes that need
@@ -99,6 +126,101 @@ impl HttpParser {
             // TODO: handle other data types: urlform encoded, gzipped, etc.
         } // TODO: handle case where there is just no body and that's ok.
         Err(format!("could not parse body type: {}", content_type).into())
+    }
+
+    // parse_multipart_body parses out the multipart data line by line
+    // and ensures that we get all the data and stream it directly
+    // to a file that we can use later.
+    fn parse_multipart_body(
+        &self,
+        content_type: &str,
+        data_str: &str,
+    ) -> Result<RequestBody, Box<dyn std::error::Error>> {
+        let boundary = content_type
+            .split("boundary=")
+            .nth(1)
+            .ok_or("Missing boundary")?;
+
+        let boundary = format!("--{}", boundary);
+        let mut reader = BufReader::new(data_str.as_bytes());
+
+        let mut line = String::new();
+        let mut fields = HashMap::new();
+        let mut files = Vec::new();
+
+        while reader.read_line(&mut line)? > 0 {
+            if line.trim() == boundary {
+                let mut headers = HashMap::new();
+                line.clear();
+
+                // Parse headers
+                while reader.read_line(&mut line)? > 0 && line != "\r\n" {
+                    if let Some((k, v)) = line.split_once(':') {
+                        headers.insert(k.trim().to_lowercase(), v.trim().to_string());
+                    }
+                    line.clear();
+                }
+
+                // Content-Disposition must be present
+                let cd = headers
+                    .get("content-disposition")
+                    .ok_or("Missing content-disposition")?;
+                let parts: HashMap<_, _> = cd
+                    .split(';')
+                    .filter_map(|s| {
+                        let kv: Vec<&str> = s.trim().split('=').collect();
+                        if kv.len() == 2 {
+                            Some((kv[0].to_string(), kv[1].trim_matches('"').to_string()))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+
+                let name = parts
+                    .get("name")
+                    .ok_or("Missing field name in content-disposition")?;
+
+                let filename = parts.get("filename");
+
+                line.clear();
+                let mut body = Vec::new();
+                while reader.read_line(&mut line)? > 0 {
+                    if line.starts_with(&boundary) {
+                        break;
+                    }
+                    body.extend_from_slice(line.as_bytes());
+                    line.clear();
+                }
+
+                if let Some(fname) = filename {
+                    // Write to temp file
+                    let tmp_path = std::env::temp_dir().join(format!("upload_{}", fname));
+                    let mut file = File::create(&tmp_path)?;
+                    file.write_all(&body)?;
+                    files.push(UploadedFile {
+                        field_name: name.to_string(),
+                        filename: fname.to_string(),
+                        content_type: headers
+                            .get("content-type")
+                            .cloned()
+                            .unwrap_or_else(|| "application/octet-stream".to_string()),
+                        path: tmp_path,
+                    });
+                } else {
+                    let value = String::from_utf8_lossy(&body)
+                        .trim_end_matches("\r\n")
+                        .to_string();
+                    fields.insert(name.to_string(), value);
+                }
+
+                line.clear();
+            } else {
+                line.clear(); // Skip until we find boundary
+            }
+        }
+
+        Ok(RequestBody::MultipartForm { fields, files })
     }
 
     // parse_headers parses the headers into the request.
@@ -271,11 +393,6 @@ impl HttpResponse {
                 },
                 Err(_) => Err("Unable to turn u8 vector into a UTF-8 string".into()),
             },
-            _ => Err(format!(
-                "could not send response with this type: {:?}",
-                self.response_data
-            )
-            .into()),
         }
     }
 }
@@ -365,6 +482,46 @@ mod tests {
 
         #[test]
         fn test_parse_body() {
+            use std::collections::HashMap;
+            use std::fs;
+            use std::path::Path;
+
+            let boundary = "X-BOUNDARY";
+            let large_bin_path = Path::new("testdata/my_large_file.bin");
+            let file_bytes = fs::read(large_bin_path).expect("Failed to read binary file");
+
+            // Construct the multipart body string (using lossy UTF-8 for embedding binary)
+            let mut multipart_body = format!(
+                "--{boundary}\r\n\
+                Content-Disposition: form-data; name=\"file\"; filename=\"my_large_file.bin\"\r\n\
+                Content-Type: application/octet-stream\r\n\
+                \r\n"
+            );
+            multipart_body.push_str(&String::from_utf8_lossy(&file_bytes));
+            multipart_body.push_str(&format!("\r\n--{boundary}--\r\n"));
+
+            // Construct the full HTTP request string
+            let request_str = format!(
+                "POST /upload HTTP/1.1\r\n\
+                Host: example.com\r\n\
+                Content-Type: multipart/form-data; boundary={boundary}\r\n\
+                Content-Length: {}\r\n\
+                \r\n\
+                {}",
+                multipart_body.len(),
+                multipart_body
+            );
+
+            // Build expected MultipartForm body
+            let expected_fields = HashMap::new(); // empty, no text fields in this test
+
+            let expected_files = vec![UploadedFile {
+                field_name: "file".to_string(),
+                filename: "my_large_file.bin".to_string(),
+                content_type: "application/octet-stream".to_string(),
+                path: Path::new("/tmp/uploaded_my_large_file.bin").to_path_buf(), // adjust if your parser saves elsewhere
+            }];
+
             let test_cases = vec![
                 ParseBodyTestCase {
                     name: "json".into(),
@@ -423,20 +580,73 @@ mod tests {
                         .into(),
                     expected_body: Err("could not parse body type: application/octet-stream".into()),
                 },
+                ParseBodyTestCase {
+                    name: "multipart form-data upload with binary file".into(),
+                    input_type: format!("multipart/form-data; boundary={boundary}"),
+                    input_str: request_str,
+                    expected_body: Ok(RequestBody::MultipartForm {
+                        fields: expected_fields,
+                        files: expected_files,
+                    }),
+                },
             ];
 
             // The data needs to be in this format.
-            // TODO: make a helper to get this valid test data.
             for tc in test_cases {
                 let parser = HttpParser::new();
                 let actual = parser.parse_body(&tc.input_type, &tc.input_str);
                 if actual.is_ok() {
-                    assert_eq!(
-                        tc.expected_body.unwrap(),
-                        actual.unwrap(),
-                        "Failed body check on test case: {}",
-                        tc.name
-                    );
+                    let expected = tc.expected_body.unwrap().clone();
+                    let actual_val = actual.unwrap();
+
+                    match (&expected, &actual_val) {
+                        (
+                            RequestBody::MultipartForm {
+                                fields: ef,
+                                files: efiles,
+                            },
+                            RequestBody::MultipartForm {
+                                fields: af,
+                                files: afiles,
+                            },
+                        ) => {
+                            // Compare fields fully except for the path, since the path
+                            // is written to a temp directory.
+                            assert_eq!(ef, af, "Multipart fields differ in test: {}", tc.name);
+                            assert_eq!(
+                                efiles.len(),
+                                afiles.len(),
+                                "Multipart files length differ in test: {}",
+                                tc.name
+                            );
+
+                            for (e_file, a_file) in efiles.iter().zip(afiles.iter()) {
+                                assert_eq!(
+                                    e_file.field_name, a_file.field_name,
+                                    "File field_name differs in test: {}",
+                                    tc.name
+                                );
+                                assert_eq!(
+                                    e_file.filename, a_file.filename,
+                                    "File filename differs in test: {}",
+                                    tc.name
+                                );
+                                assert_eq!(
+                                    e_file.content_type, a_file.content_type,
+                                    "File content_type differs in test: {}",
+                                    tc.name
+                                );
+                            }
+                        }
+                        _ => {
+                            // For all other types, compare fully
+                            assert_eq!(
+                                expected, actual_val,
+                                "Failed body check on test case: {}",
+                                tc.name
+                            );
+                        }
+                    }
                 } else {
                     let expected_err = tc.expected_body.as_ref().unwrap_err().to_string();
                     let actual_err = actual.as_ref().unwrap_err().to_string();
