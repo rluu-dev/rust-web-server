@@ -6,3 +6,6 @@ pub use handlers::*;
 
 mod http;
 pub use http::*;
+
+mod middlewares;
+pub use middlewares::*;

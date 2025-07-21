@@ -9,10 +9,11 @@ use std::time::SystemTime;
 use web_server::HttpParser;
 use web_server::ResponseData;
 use web_server::ThreadPool;
-use web_server::{HttpRequest, HttpResponse};
+use web_server::{HttpRequest, HttpResponse, Handler};
 use web_server::{file_handler, json_handler, text_handler};
+use web_server::{logging_middleware};
 
-// Handler is the trait for anything that can handle a connection.
+// Server is the trait for anything that can server requests.
 pub trait Server {
     fn serve(&self, stream: TcpStream) -> Result<(), Box<dyn std::error::Error>>;
 }
@@ -20,7 +21,7 @@ pub trait Server {
 #[derive(Clone)]
 pub struct HttpServer {
     input_parser: HttpParser,
-    routes: HashMap<String, Arc<dyn Fn(HttpRequest) -> HttpResponse + Send + Sync>>,
+    routes: HashMap<String, Arc<Handler>>
 }
 
 impl HttpServer {
@@ -34,7 +35,6 @@ impl HttpServer {
 
 impl Server for HttpServer {
     fn serve(&self, mut stream: TcpStream) -> Result<(), Box<dyn std::error::Error>> {
-        let start_time = SystemTime::now();
         let mut buffer = [0; 8192];
         stream.read(&mut buffer)?;
 
@@ -43,15 +43,13 @@ impl Server for HttpServer {
         if let Ok(req_data) = req {
             let key = HttpServer::route_key(req_data.clone().method.into(), req_data.path.clone());
             if let Some(handler) = self.routes.get(&key) {
-                let mut response = handler(req_data.clone());
+                let wrapped_handler = logging_middleware(handler.clone());
+                let mut response = wrapped_handler(req_data.clone()); 
                 response.protocol = req_data.protocol;
                 response.protocol_version = req_data.protocol_version;
                 if let Ok(res) = response.response_data() {
                     stream.write(res.as_bytes())?;
                     stream.flush()?;
-                    if let Ok(elapsed) = start_time.elapsed() {
-                        println!("handled request in {}ms", elapsed.as_millis());
-                    }
                 }
             } else {
                 // Handles fallback case if nothing matches, then we want a default
@@ -66,9 +64,6 @@ impl Server for HttpServer {
                 if let Ok(res) = response.response_data() {
                     stream.write(res.as_bytes())?;
                     stream.flush()?;
-                    if let Ok(elapsed) = start_time.elapsed() {
-                        println!("handled request in {}ms", elapsed.as_millis());
-                    }
                 }
             }
         } else {

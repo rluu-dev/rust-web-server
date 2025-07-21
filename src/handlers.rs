@@ -1,5 +1,8 @@
 use crate::{HttpRequest, HttpResponse, ResponseData};
 
+// Handler is a convenience type to wrap around handler functions.
+pub type Handler = dyn Fn(HttpRequest) -> HttpResponse + Send + Sync;
+
 pub fn text_handler(_: HttpRequest) -> HttpResponse {
     println!("inside the text handler");
     let mut res = HttpResponse::default();
