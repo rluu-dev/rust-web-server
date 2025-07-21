@@ -1,11 +1,18 @@
-use std::sync::Arc;
-
 use crate::{Handler, HttpRequest};
+use std::sync::Arc;
+use std::time::Instant;
+
+/* Middleware types and helpers */
+pub type Middleware = dyn Fn(Arc<Handler>) -> Arc<Handler> + Send + Sync;
+
+pub fn apply_middlewares(handler: Arc<Handler>, middlewares: &[Arc<Middleware>]) -> Arc<Handler> {
+    middlewares.iter().rev().fold(handler, |acc, mw| mw(acc))
+}
+
+/* App middleware implementations */
 
 // logging_middleware logs key details about the request, including
 // status code, elapsed time, and relevant path + params.
-use std::time::Instant;
-
 pub fn logging_middleware(handler: Arc<Handler>) -> Arc<Handler> {
     Arc::new(move |req: HttpRequest| {
         let start = Instant::now();
@@ -39,5 +46,22 @@ pub fn logging_middleware(handler: Arc<Handler>) -> Arc<Handler> {
         );
 
         res
+    })
+}
+
+// auth_middleware handles very basic authentication.
+pub fn auth_middleware(handler: Arc<Handler>) -> Arc<Handler> {
+    Arc::new(move |req: HttpRequest| {
+        let trace_id = req.id.clone();
+        let path = req.path.clone();
+        let method = req.method.clone();
+
+        // Placeholder auth check
+        println!(
+            "method={} path={} trace_id={} auth=authorized",
+            method, path, trace_id,
+        );
+
+        handler(req)
     })
 }

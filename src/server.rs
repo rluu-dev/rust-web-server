@@ -1,7 +1,7 @@
 use crate::HttpParser;
 use crate::ResponseData;
-use crate::logging_middleware;
-use crate::{Handler, HttpMethod, HttpRequest, HttpResponse};
+use crate::apply_middlewares;
+use crate::{Handler, HttpMethod, HttpRequest, HttpResponse, Middleware};
 use std::collections::HashMap;
 use std::io::prelude::*;
 use std::net::TcpStream;
@@ -17,6 +17,7 @@ pub trait Server {
 pub struct HttpServer {
     pub input_parser: HttpParser,
     pub routes: HashMap<String, Arc<Handler>>,
+    pub middlewares: Vec<Arc<Middleware>>,
 }
 
 impl HttpServer {
@@ -24,6 +25,7 @@ impl HttpServer {
         HttpServer {
             input_parser: HttpParser(),
             routes: HashMap::new(),
+            middlewares: Vec::new(),
         }
     }
 }
@@ -39,7 +41,7 @@ impl Server for HttpServer {
             req_data.id = Uuid::now_v7().to_string();
             let key = HttpServer::route_key(req_data.clone().method.into(), req_data.path.clone());
             if let Some(handler) = self.routes.get(&key) {
-                let wrapped_handler = logging_middleware(handler.clone());
+                let wrapped_handler = apply_middlewares(handler.clone(), &self.middlewares);
                 let mut response = wrapped_handler(req_data.clone());
                 response.protocol = req_data.protocol;
                 response.protocol_version = req_data.protocol_version;
@@ -81,6 +83,15 @@ impl HttpServer {
     ) {
         self.routes
             .insert(HttpServer::route_key(method, path_pattern), handler.into());
+    }
+
+    pub fn register_middlewares(
+        &mut self,
+        middlewares: impl IntoIterator<Item = Arc<dyn Fn(Arc<Handler>) -> Arc<Handler> + Send + Sync>>,
+    ) {
+        for middleware in middlewares {
+            self.middlewares.push(middleware);
+        }
     }
 
     fn route_key(method: HttpMethod, path_pattern: String) -> String {
