@@ -1,6 +1,7 @@
 use std::net::TcpListener;
 use std::sync::Arc;
 use std::sync::Mutex;
+use web_server::AppState;
 use web_server::ThreadPool;
 use web_server::{HttpMethod, HttpServer, Server};
 use web_server::{Middleware, auth_middleware, logging_middleware};
@@ -10,8 +11,8 @@ use web_server::{file_handler, json_handler, text_handler};
 // of how they should be applied.
 fn register_middlewares(server: &Arc<Mutex<HttpServer>>) -> () {
     server.lock().unwrap().register_middlewares(vec![
-        Arc::new(|handler| logging_middleware(handler)) as Arc<Middleware>,
-        Arc::new(|handler| auth_middleware(handler)) as Arc<Middleware>,
+        Arc::new(|handler| logging_middleware(handler)) as Arc<Middleware<AppState>>,
+        Arc::new(|handler| auth_middleware(handler)) as Arc<Middleware<AppState>>,
     ]);
 }
 
@@ -22,15 +23,15 @@ fn register_routes(server: &Arc<Mutex<HttpServer>>) -> () {
     server
         .lock()
         .unwrap()
-        .register(HttpMethod::POST, "/".to_string(), Box::new(text_handler));
+        .register(HttpMethod::POST, "/".to_string(), Arc::new(text_handler));
     server
         .lock()
         .unwrap()
-        .register(HttpMethod::GET, "/".to_string(), Box::new(file_handler));
+        .register(HttpMethod::GET, "/".to_string(), Arc::new(file_handler));
     server
         .lock()
         .unwrap()
-        .register(HttpMethod::PUT, "/".to_string(), Box::new(json_handler));
+        .register(HttpMethod::PUT, "/".to_string(), Arc::new(json_handler));
     println!(
         "Here all the registered HTTP handlers: {:?}",
         server.lock().unwrap().routes.keys()

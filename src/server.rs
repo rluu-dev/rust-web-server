@@ -1,7 +1,7 @@
 use crate::HttpParser;
 use crate::ResponseData;
 use crate::apply_middlewares;
-use crate::{Handler, HttpMethod, HttpRequest, HttpResponse, Middleware};
+use crate::{Handler, HttpMethod, HttpResponse, Middleware};
 use std::collections::HashMap;
 use std::io::prelude::*;
 use std::net::TcpStream;
@@ -13,11 +13,18 @@ pub trait Server {
     fn serve(&self, stream: TcpStream) -> Result<(), Box<dyn std::error::Error>>;
 }
 
+// AppState holds the thread safe application state that we pass to all the
+// threads. This should be designed with thread safety in mind.
+// You can put DB conns, cache conns, and any other shared state here.
+pub struct AppState {
+    pub version: u8,
+}
+
 #[derive(Clone)]
 pub struct HttpServer {
     pub input_parser: HttpParser,
-    pub routes: HashMap<String, Arc<Handler>>,
-    pub middlewares: Vec<Arc<Middleware>>,
+    pub routes: HashMap<String, Arc<Handler<AppState>>>,
+    pub middlewares: Vec<Arc<Middleware<AppState>>>,
 }
 
 impl HttpServer {
@@ -42,7 +49,8 @@ impl Server for HttpServer {
             let key = HttpServer::route_key(req_data.clone().method.into(), req_data.path.clone());
             if let Some(handler) = self.routes.get(&key) {
                 let wrapped_handler = apply_middlewares(handler.clone(), &self.middlewares);
-                let mut response = wrapped_handler(req_data.clone());
+                let mut response =
+                    wrapped_handler(req_data.clone(), AppState { version: 1 }.into());
                 response.protocol = req_data.protocol;
                 response.protocol_version = req_data.protocol_version;
                 if let Ok(res) = response.response_data() {
@@ -79,7 +87,7 @@ impl HttpServer {
         &mut self,
         method: HttpMethod,
         path_pattern: String,
-        handler: Box<dyn Fn(HttpRequest) -> HttpResponse + Send + Sync>,
+        handler: Arc<Handler<AppState>>,
     ) {
         self.routes
             .insert(HttpServer::route_key(method, path_pattern), handler.into());
@@ -87,7 +95,9 @@ impl HttpServer {
 
     pub fn register_middlewares(
         &mut self,
-        middlewares: impl IntoIterator<Item = Arc<dyn Fn(Arc<Handler>) -> Arc<Handler> + Send + Sync>>,
+        middlewares: impl IntoIterator<
+            Item = Arc<dyn Fn(Arc<Handler<AppState>>) -> Arc<Handler<AppState>> + Send + Sync>,
+        >,
     ) {
         for middleware in middlewares {
             self.middlewares.push(middleware);

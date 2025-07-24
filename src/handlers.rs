@@ -1,10 +1,12 @@
-use crate::{HttpRequest, HttpResponse, ResponseData};
+use crate::{AppState, HttpRequest, HttpResponse, ResponseData};
+use std::sync::Arc;
 
 // Handler is a convenience type to wrap around handler functions.
-pub type Handler = dyn Fn(HttpRequest) -> HttpResponse + Send + Sync;
+// It generalizes over an Arc<A> type which is the app state.
+pub type Handler<A> = dyn Fn(HttpRequest, Arc<A>) -> HttpResponse + Send + Sync;
 
-pub fn text_handler(_: HttpRequest) -> HttpResponse {
-    println!("inside the text handler");
+pub fn text_handler(_: HttpRequest, app_state: Arc<AppState>) -> HttpResponse {
+    println!("inside the text handler version: {}", app_state.version);
     let mut res = HttpResponse::default();
     res.status_code = 200;
     res.response_data = ResponseData::TEXT {
@@ -13,7 +15,7 @@ pub fn text_handler(_: HttpRequest) -> HttpResponse {
     res
 }
 
-pub fn json_handler(req: HttpRequest) -> HttpResponse {
+pub fn json_handler(req: HttpRequest, _: Arc<AppState>) -> HttpResponse {
     let mut res = HttpResponse::default();
     println!("{:?}", req.body);
     res.status_code = 201;
@@ -23,7 +25,7 @@ pub fn json_handler(req: HttpRequest) -> HttpResponse {
     res
 }
 
-pub fn file_handler(_: HttpRequest) -> HttpResponse {
+pub fn file_handler(_: HttpRequest, _: Arc<AppState>) -> HttpResponse {
     let mut res = HttpResponse::default();
     res.status_code = 200;
     res.response_data = ResponseData::FILE {

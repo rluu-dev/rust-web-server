@@ -1,6 +1,8 @@
 - Support new types
     - octet stream
 - Support various response types
-
-- Support middlewares
 - Support structured type coercion
+- Add load testing
+- Add prometheus metrics
+- Add DB integrations
+- Support async
