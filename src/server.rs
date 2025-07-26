@@ -18,7 +18,7 @@ pub trait Server {
 // You can put DB conns, cache conns, and any other shared state here.
 pub struct AppState {
     pub version: u8,
-    pub allowed_tokens: HashMap<String, bool>
+    pub allowed_tokens: HashMap<String, bool>,
 }
 
 #[derive(Clone)]

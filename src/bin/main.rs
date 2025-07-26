@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use web_server::AppState;
 use web_server::ThreadPool;
 use web_server::{HttpMethod, HttpServer, Server};
-use web_server::{Middleware, auth_middleware, logging_middleware};
+use web_server::{Middleware, auth_token_middleware, logging_middleware};
 use web_server::{file_handler, json_handler, text_handler};
 
 // register_middlewares registers all the middlewares in order
@@ -12,7 +12,7 @@ use web_server::{file_handler, json_handler, text_handler};
 fn register_middlewares(server: &Arc<Mutex<HttpServer>>) -> () {
     server.lock().unwrap().register_middlewares(vec![
         Arc::new(|handler| logging_middleware(handler)) as Arc<Middleware<AppState>>,
-        Arc::new(|handler| auth_middleware(handler)) as Arc<Middleware<AppState>>,
+        Arc::new(|handler| auth_token_middleware(handler)) as Arc<Middleware<AppState>>,
     ]);
 }
 
