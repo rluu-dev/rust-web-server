@@ -90,11 +90,11 @@ pub struct HttpRequest {
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct HttpRequestHeaders {
-    host: String,
-    connection: String,
-    content_type: String,
-    accepted_encodings: Vec<String>,
-    additional_headers: HashMap<String, String>,
+    pub host: String,
+    pub connection: String,
+    pub content_type: String,
+    pub accepted_encodings: Vec<String>,
+    pub additional_headers: HashMap<String, String>,
 }
 
 #[derive(Clone, Copy)]

@@ -18,6 +18,7 @@ pub trait Server {
 // You can put DB conns, cache conns, and any other shared state here.
 pub struct AppState {
     pub version: u8,
+    pub allowed_tokens: HashMap<String, bool>
 }
 
 #[derive(Clone)]
@@ -49,8 +50,11 @@ impl Server for HttpServer {
             let key = HttpServer::route_key(req_data.clone().method.into(), req_data.path.clone());
             if let Some(handler) = self.routes.get(&key) {
                 let wrapped_handler = apply_middlewares(handler.clone(), &self.middlewares);
+                // TODO: don't hardcode this later and make it more secure.
                 let mut response =
-                    wrapped_handler(req_data.clone(), AppState { version: 1 }.into());
+                    wrapped_handler(req_data.clone(), AppState { version: 1, allowed_tokens: HashMap::from([
+                        ("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiY2hhdGdwdCIsInJvbGUiOiJhc3Npc3RhbnQiLCJleHAiOjE3MDAwMDAwMDB9.dQw4w9WgXcQ".into(), true)
+                    ])}.into());
                 response.protocol = req_data.protocol;
                 response.protocol_version = req_data.protocol_version;
                 if let Ok(res) = response.response_data() {

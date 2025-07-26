@@ -1,8 +1,10 @@
+- Add support for bailing out of middleware and sending status back up
+- Support async
+- Add DB integrations
+
+- Support structured type coercion
 - Support new types
     - octet stream
-- Support various response types
-- Support structured type coercion
 - Add load testing
 - Add prometheus metrics
-- Add DB integrations
-- Support async
+

@@ -46,16 +46,46 @@ pub fn logging_middleware(handler: Arc<Handler<AppState>>) -> Arc<Handler<AppSta
 }
 
 // Auth check
+fn extract_token(input: &str) -> String {
+    for (i, item) in input.split_whitespace().enumerate() {
+        // The token is the second item.
+        if i == 1 {
+            return item.into()
+        }
+    }
+    return "".into()
+}
+
 pub fn auth_middleware(handler: Arc<Handler<AppState>>) -> Arc<Handler<AppState>> {
     Arc::new(move |req: HttpRequest, state: Arc<AppState>| {
         let trace_id = req.id.clone();
         let path = req.path.clone();
         let method = req.method.clone();
+        let auth_header = req
+            .headers
+            .additional_headers
+            .get("Authorization")
+            .map(|s| s.as_str())
+            .unwrap_or("");
+
+        if auth_header.trim().eq("") {
+            println!("Error: auth header empty! Please provide an 'Authorization' token.");
+            return Default::default()
+        }
+
+        let token = extract_token(&auth_header);
+        if !state.allowed_tokens.contains_key(&token) {
+            println!("Error: auth header not allowed! Please provide a valid 'Authorization' token.");
+            return Default::default()
+        }
 
         // Here you could inspect state for real auth logic
         println!(
-            "method={} path={} trace_id={} auth=authorized",
-            method, path, trace_id,
+            "method={} path={} trace_id={} auth_header={} auth=authorized",
+            method,
+            path,
+            trace_id,
+            token
         );
 
         handler(req, state)
