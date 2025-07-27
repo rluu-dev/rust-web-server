@@ -1,4 +1,3 @@
-- Add support for bailing out of middleware and sending status back up
 - Support async
 - Add DB integrations
 

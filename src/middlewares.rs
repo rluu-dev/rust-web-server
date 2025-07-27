@@ -1,4 +1,4 @@
-use crate::{AppState, Handler, HttpRequest};
+use crate::{AppState, Handler, HttpRequest, HttpResponse};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -69,16 +69,16 @@ pub fn auth_token_middleware(handler: Arc<Handler<AppState>>) -> Arc<Handler<App
             .unwrap_or("");
 
         if auth_header.trim().eq("") {
-            println!("Error: auth header empty! Please provide an 'Authorization' token.");
-            return Default::default();
+            return HttpResponse::forbidden(
+                "Error: auth header empty! Please provide an 'Authorization' token.",
+            );
         }
 
         let token = extract_token(&auth_header);
         if !state.allowed_tokens.contains_key(&token) {
-            println!(
-                "Error: auth header not allowed! Please provide a valid 'Authorization' token."
+            return HttpResponse::forbidden(
+                "Error: auth header token invalid! Please provide a valid 'Authorization' token.",
             );
-            return Default::default();
         }
 
         // Here you could inspect state for real auth logic

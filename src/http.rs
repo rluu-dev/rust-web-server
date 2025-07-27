@@ -381,6 +381,20 @@ pub struct HttpResponse {
 }
 
 impl HttpResponse {
+    pub fn unauthorized(msg: &str) -> Self {
+        let mut res = HttpResponse::default();
+        res.status_code = 401;
+        res.response_data = ResponseData::TEXT { text: msg.into() };
+        res
+    }
+
+    pub fn forbidden(msg: &str) -> Self {
+        let mut res = HttpResponse::default();
+        res.status_code = 403;
+        res.response_data = ResponseData::TEXT { text: msg.into() };
+        res
+    }
+
     pub fn response_data(&self) -> Result<String, Box<dyn std::error::Error>> {
         // Match on the reference so that we borrow, instead of move.
         match &self.response_data {
