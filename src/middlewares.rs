@@ -1,47 +1,64 @@
 use crate::{AppState, Handler, HttpRequest, HttpResponse};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Instant;
 
 /* Middleware types and helpers */
 pub type Middleware<A> = dyn Fn(Arc<Handler<A>>) -> Arc<Handler<A>> + Send + Sync;
 
-pub fn apply_middlewares<A>(
+pub fn apply_middlewares<A: 'static>(
     handler: Arc<Handler<A>>,
     middlewares: &[Arc<Middleware<A>>],
-) -> Arc<Handler<A>>
-where
-    A: Send + Sync + 'static,
-{
-    middlewares.iter().rev().fold(handler, |acc, mw| mw(acc))
+) -> Arc<Handler<A>> {
+    middlewares
+        .iter()
+        .fold(handler, |acc, middleware| middleware(acc.clone()))
 }
 
 /* App middleware implementations */
 
 // Logs request + response metadata
-pub fn logging_middleware(handler: Arc<Handler<AppState>>) -> Arc<Handler<AppState>> {
-    Arc::new(move |req: HttpRequest, state: Arc<AppState>| {
-        let start = Instant::now();
+pub fn logging_middleware(
+    handler: Arc<
+        dyn Fn(HttpRequest, Arc<AppState>) -> Pin<Box<dyn Future<Output = HttpResponse> + Send>>
+            + Send
+            + Sync,
+    >,
+) -> Arc<
+    dyn Fn(HttpRequest, Arc<AppState>) -> Pin<Box<dyn Future<Output = HttpResponse> + Send>>
+        + Send
+        + Sync,
+> {
+    Arc::new(move |req, state| {
+        let handler = handler.clone();
         let method = req.method.clone();
         let path = req.path.clone();
         let trace_id = req.id.clone();
+        let protocol = req.protocol.clone();
+        let protocol_version = req.protocol_version.clone();
+        let query_params = req.query_params.clone();
 
-        println!(
-            "method={} path={} protocol={} protocol_version={} query_params={:?} trace_id={}",
-            &method, &path, req.protocol, req.protocol_version, req.query_params, trace_id,
-        );
+        Box::pin(async move {
+            let start = Instant::now();
 
-        let res = handler(req, state.clone());
+            println!(
+                "method={} path={} protocol={} protocol_version={} query_params={:?} trace_id={}",
+                method, path, protocol, protocol_version, query_params, trace_id,
+            );
 
-        println!(
-            "method={} path={} status_code={} elapsed_ms={} trace_id={}",
-            &method,
-            &path,
-            res.status_code,
-            start.elapsed().as_millis(),
-            trace_id
-        );
+            let res = handler(req, state.clone()).await;
 
-        res
+            println!(
+                "method={} path={} status_code={} elapsed_ms={} trace_id={}",
+                method,
+                path,
+                res.status_code,
+                start.elapsed().as_millis(),
+                trace_id
+            );
+
+            res
+        })
     })
 }
 
@@ -58,6 +75,9 @@ fn extract_token(input: &str) -> String {
 
 pub fn auth_token_middleware(handler: Arc<Handler<AppState>>) -> Arc<Handler<AppState>> {
     Arc::new(move |req: HttpRequest, state: Arc<AppState>| {
+        let handler = handler.clone();
+
+        // Clone all needed fields to avoid moving out of `req`
         let trace_id = req.id.clone();
         let path = req.path.clone();
         let method = req.method.clone();
@@ -66,27 +86,29 @@ pub fn auth_token_middleware(handler: Arc<Handler<AppState>>) -> Arc<Handler<App
             .additional_headers
             .get("Authorization")
             .map(|s| s.as_str())
-            .unwrap_or("");
+            .unwrap_or("")
+            .to_string(); // clone the header string too
 
-        if auth_header.trim().eq("") {
-            return HttpResponse::forbidden(
-                "Error: auth header empty! Please provide an 'Authorization' token.",
+        Box::pin(async move {
+            if auth_header.trim().is_empty() {
+                return HttpResponse::forbidden(
+                    "Error: auth header empty! Please provide an 'Authorization' token.",
+                );
+            }
+
+            let token = extract_token(&auth_header);
+            if !state.allowed_tokens.contains_key(&token) {
+                return HttpResponse::forbidden(
+                    "Error: auth header token invalid! Please provide a valid 'Authorization' token.",
+                );
+            }
+
+            println!(
+                "method={} path={} trace_id={} auth_header={} auth=authorized",
+                method, path, trace_id, token
             );
-        }
 
-        let token = extract_token(&auth_header);
-        if !state.allowed_tokens.contains_key(&token) {
-            return HttpResponse::forbidden(
-                "Error: auth header token invalid! Please provide a valid 'Authorization' token.",
-            );
-        }
-
-        // Here you could inspect state for real auth logic
-        println!(
-            "method={} path={} trace_id={} auth_header={} auth=authorized",
-            method, path, trace_id, token
-        );
-
-        handler(req, state)
+            handler(req, state).await
+        })
     })
 }

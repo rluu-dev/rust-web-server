@@ -333,7 +333,10 @@ impl HttpParser {
         req
     }
 
-    pub fn parse_request(&self, buf: &[u8]) -> Result<HttpRequest, String> {
+    pub fn parse_request(
+        &self,
+        buf: &[u8],
+    ) -> Result<HttpRequest, Box<dyn std::error::Error + Send + Sync + 'static>> {
         let data_str = String::from_utf8_lossy(&buf);
         let mut req = HttpRequest::default();
 
@@ -395,7 +398,9 @@ impl HttpResponse {
         res
     }
 
-    pub fn response_data(&self) -> Result<String, Box<dyn std::error::Error>> {
+    pub fn response_data(
+        &self,
+    ) -> Result<String, Box<dyn std::error::Error + Send + Sync + 'static>> {
         // Match on the reference so that we borrow, instead of move.
         match &self.response_data {
             ResponseData::FILE { file_name } => {

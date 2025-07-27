@@ -2,15 +2,18 @@ use crate::HttpParser;
 use crate::ResponseData;
 use crate::apply_middlewares;
 use crate::{Handler, HttpMethod, HttpResponse, Middleware};
+use async_trait::async_trait;
 use std::collections::HashMap;
-use std::io::prelude::*;
-use std::net::TcpStream;
 use std::sync::Arc;
 use uuid::Uuid;
 
-// Server is the trait for anything that can server requests.
-pub trait Server {
-    fn serve(&self, stream: TcpStream) -> Result<(), Box<dyn std::error::Error>>;
+// Server is the trait for anything that can server requests.#[async_trait::async_trait]
+#[async_trait]
+pub trait Server: Send + Sync {
+    async fn serve(
+        &self,
+        stream: tokio::net::TcpStream,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>>;
 }
 
 // AppState holds the thread safe application state that we pass to all the
@@ -38,47 +41,54 @@ impl HttpServer {
     }
 }
 
+#[async_trait]
 impl Server for HttpServer {
-    fn serve(&self, mut stream: TcpStream) -> Result<(), Box<dyn std::error::Error>> {
-        let mut buffer = [0; 8192];
-        stream.read(&mut buffer)?;
+    async fn serve(
+        &self,
+        mut stream: tokio::net::TcpStream,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        let req = self.input_parser.parse_request(&buffer);
-        if let Ok(mut req_data) = req {
-            // Assign ID for the request, so we can trace.
-            req_data.id = Uuid::now_v7().to_string();
-            let key = HttpServer::route_key(req_data.clone().method.into(), req_data.path.clone());
-            if let Some(handler) = self.routes.get(&key) {
-                let wrapped_handler = apply_middlewares(handler.clone(), &self.middlewares);
-                // TODO: don't hardcode this later and make it more secure.
-                let mut response =
-                    wrapped_handler(req_data.clone(), AppState { version: 1, allowed_tokens: HashMap::from([
-                        ("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyIjoiY2hhdGdwdCIsInJvbGUiOiJhc3Npc3RhbnQiLCJleHAiOjE3MDAwMDAwMDB9.dQw4w9WgXcQ".into(), true)
-                    ])}.into());
-                response.protocol = req_data.protocol;
-                response.protocol_version = req_data.protocol_version;
-                if let Ok(res) = response.response_data() {
-                    stream.write(res.as_bytes())?;
-                    stream.flush()?;
-                }
-            } else {
-                // Handles fallback case if nothing matches, then we want a default
-                // not found page.
-                let mut response = HttpResponse::default();
-                response.protocol = req_data.protocol;
-                response.protocol_version = req_data.protocol_version;
-                response.status_code = 200;
-                response.response_data = ResponseData::FILE {
-                    file_name: String::from("./static/html/404.html"),
-                };
-                if let Ok(res) = response.response_data() {
-                    stream.write(res.as_bytes())?;
-                    stream.flush()?;
-                }
-            }
+        let mut buffer = vec![0; 8192];
+        stream.read(&mut buffer).await?;
+
+        let mut req_data = self
+            .input_parser
+            .parse_request(&buffer)
+            .map_err(|e| e as Box<dyn std::error::Error + Send + Sync + 'static>)?;
+        req_data.id = Uuid::now_v7().to_string();
+
+        let key = HttpServer::route_key(req_data.method.clone().into(), req_data.path.clone());
+
+        if let Some(handler) = self.routes.get(&key) {
+            let wrapped_handler = apply_middlewares(handler.clone(), &self.middlewares);
+
+            let app_state = Arc::new(AppState {
+                version: 1,
+                allowed_tokens: HashMap::from([("<token>".into(), true)]),
+            });
+
+            let response = wrapped_handler(req_data.clone(), app_state).await;
+
+            let mut response = response;
+            response.protocol = req_data.protocol;
+            response.protocol_version = req_data.protocol_version;
+
+            let res = response.response_data()?; // early return on error
+            stream.write_all(res.as_bytes()).await?;
+            stream.flush().await?;
         } else {
-            // TODO: more robust handling here to do if else if Err.
-            println!("Failure to handle request.")
+            let mut response = HttpResponse::default();
+            response.protocol = req_data.protocol;
+            response.protocol_version = req_data.protocol_version;
+            response.status_code = 404;
+            response.response_data = ResponseData::FILE {
+                file_name: "./static/html/404.html".into(),
+            };
+
+            let res = response.response_data()?;
+            stream.write_all(res.as_bytes()).await?;
+            stream.flush().await?;
         }
 
         Ok(())
