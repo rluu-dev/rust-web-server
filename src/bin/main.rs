@@ -15,9 +15,9 @@ async fn register_middlewares(server: &Arc<Mutex<HttpServer>>) {
 
 async fn register_routes(server: &Arc<Mutex<HttpServer>>) {
     let mut srv = server.lock().await;
-    srv.register(HttpMethod::POST, "/".to_string(), Arc::new(text_handler));
-    srv.register(HttpMethod::GET, "/".to_string(), Arc::new(file_handler));
-    srv.register(HttpMethod::PUT, "/".to_string(), Arc::new(json_handler));
+    srv.register_sync(HttpMethod::POST, "/".to_string(), Arc::new(|req, state| text_handler(req, state)));
+    srv.register_async(HttpMethod::GET, "/".to_string(), Arc::new(file_handler));
+    srv.register_async(HttpMethod::PUT, "/".to_string(), Arc::new(json_handler));
     println!(
         "Here all the registered HTTP handlers: {:?}",
         srv.routes.keys()
@@ -35,10 +35,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         let (stream, _) = listener.accept().await?;
         let server = server.clone();
-
+    
         tokio::spawn(async move {
-            let srv = server.lock().await;
-            if let Err(err) = srv.serve(stream).await {
+            // Acquire lock briefly, clone needed data, then drop lock.
+            // We should not hold onto the lock longer than where we need to
+            // access the critical section, otherwise we will block indefinitely.
+            // By doing the clone server while holding the mutex, we only have contention
+            // at that one point and the action it undergoes is fast.
+            let cloned_server = {
+                let srv = server.lock().await;
+                srv.clone()  // or clone just the routes/middlewares
+            };
+    
+            if let Err(err) = cloned_server.serve(stream).await {
                 eprintln!("Error handling connection: {}", err);
             }
         });

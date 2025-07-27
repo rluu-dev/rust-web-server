@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
+use crate::{AsyncHandler, SyncHandler, HandlerType, HttpRequest};
 
 // Server is the trait for anything that can server requests.#[async_trait::async_trait]
 #[async_trait]
@@ -19,6 +20,7 @@ pub trait Server: Send + Sync {
 // AppState holds the thread safe application state that we pass to all the
 // threads. This should be designed with thread safety in mind.
 // You can put DB conns, cache conns, and any other shared state here.
+#[derive(Clone)]
 pub struct AppState {
     pub version: u8,
     pub allowed_tokens: HashMap<String, bool>,
@@ -27,7 +29,7 @@ pub struct AppState {
 #[derive(Clone)]
 pub struct HttpServer {
     pub input_parser: HttpParser,
-    pub routes: HashMap<String, Arc<Handler<AppState>>>,
+    pub routes: HashMap<String, HandlerType<AppState>>,
     pub middlewares: Vec<Arc<Middleware<AppState>>>,
 }
 
@@ -61,7 +63,8 @@ impl Server for HttpServer {
         let key = HttpServer::route_key(req_data.method.clone().into(), req_data.path.clone());
 
         if let Some(handler) = self.routes.get(&key) {
-            let wrapped_handler = apply_middlewares(handler.clone(), &self.middlewares);
+            let async_handler = to_async_handler(handler.clone());
+            let wrapped_handler = apply_middlewares(async_handler, &self.middlewares);
 
             let app_state = Arc::new(AppState {
                 version: 1,
@@ -96,15 +99,24 @@ impl Server for HttpServer {
 }
 
 impl HttpServer {
-    // register registers routes to handler functions.
-    pub fn register(
+    // register_async registers async handlers.
+    pub fn register_async(
         &mut self,
         method: HttpMethod,
-        path_pattern: String,
-        handler: Arc<Handler<AppState>>,
+        path: String,
+        handler: AsyncHandler<AppState>,
     ) {
-        self.routes
-            .insert(HttpServer::route_key(method, path_pattern), handler.into());
+        self.routes.insert(HttpServer::route_key(method, path), HandlerType::Async(handler));
+    }
+
+    // register_sync registers sync handlers.
+    pub fn register_sync(
+        &mut self,
+        method: HttpMethod,
+        path: String,
+        handler: SyncHandler<AppState>,
+    ) {
+        self.routes.insert(HttpServer::route_key(method, path), HandlerType::Sync(handler));
     }
 
     pub fn register_middlewares(
@@ -122,3 +134,36 @@ impl HttpServer {
         format!("{} {}", method, path_pattern)
     }
 }
+
+// Wrap the handler with middleware, ensuring compatibility with both sync and async handlers.
+//
+// The `to_async_handler` function ensures that synchronous handlers are executed safely without
+// blocking the async runtime. It does this by detecting sync handlers and internally wrapping
+// their execution inside `tokio::task::spawn_blocking`, which offloads them to a separate
+// thread pool dedicated to blocking operations.
+//
+// As a result, we can treat all handlers as `async` at the interface level, and safely compose
+// middleware on top of them without worrying about blocking the core Tokio worker threads.
+//
+// This pattern provides a unified interface for handler execution, while maintaining efficiency
+// and correctness across both sync and async use cases.
+pub fn to_async_handler<A: Send + Sync + 'static>(
+    handler: HandlerType<A>,
+) -> AsyncHandler<A> {
+    match handler {
+        HandlerType::Async(h) => h,
+        HandlerType::Sync(sync_h) => {
+            Arc::new(move |req: HttpRequest, state: Arc<A>| {
+                let sync_h = sync_h.clone();
+                let req = req.clone();
+                let state = state.clone();
+                Box::pin(async move {
+                    tokio::task::spawn_blocking(move || (sync_h)(req, state))
+                        .await
+                        .expect("sync handler panicked")
+                })
+            })
+        }
+    }
+}
+

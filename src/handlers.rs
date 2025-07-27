@@ -9,10 +9,27 @@ use std::sync::Arc;
 pub type Handler<A> =
     dyn Fn(HttpRequest, Arc<A>) -> Pin<Box<dyn Future<Output = HttpResponse> + Send>> + Send + Sync;
 
+pub type AsyncHandler<AppState> = Arc<
+    dyn Fn(
+            HttpRequest,
+            Arc<AppState>,
+        ) -> Pin<Box<dyn Future<Output = HttpResponse> + Send + 'static>>
+        + Send
+        + Sync,
+>;
+
+pub type SyncHandler<AppState> = Arc<dyn Fn(HttpRequest, Arc<AppState>) -> HttpResponse + Send + Sync>;
+
+#[derive(Clone)]
+pub enum HandlerType<AppState> {
+    Async(AsyncHandler<AppState>),
+    Sync(SyncHandler<AppState>),
+}
+
 pub fn text_handler(
-    _: HttpRequest,
+    _req: HttpRequest,
     app_state: Arc<AppState>,
-) -> Pin<Box<dyn std::future::Future<Output = HttpResponse> + Send>> {
+) -> HttpResponse {
     println!("inside the text handler version: {}", app_state.version);
 
     let mut res = HttpResponse::default();
@@ -21,9 +38,11 @@ pub fn text_handler(
         text: "hello world this is a text handler".into(),
     };
 
-    // Wrap the response in a ready future and box it
-    Box::pin(ready(res))
+    std::thread::sleep(std::time::Duration::from_secs(10));
+
+    res
 }
+
 
 pub fn json_handler(
     req: HttpRequest,
