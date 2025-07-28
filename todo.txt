@@ -1,8 +1,6 @@
-- Add DB integrations
+- Add ability to pass in config and flags via clap
 
-- Support structured type coercion
-- Support new types
-    - octet stream
-- Add load testing
 - Add prometheus metrics
+- Support structured type coercion
+- Add load testing
 

@@ -4,7 +4,7 @@ use crate::apply_middlewares;
 use crate::{AsyncHandler, HandlerType, HttpRequest, SyncHandler};
 use crate::{Handler, HttpMethod, HttpResponse, Middleware};
 use async_trait::async_trait;
-use sqlx::PgPool;
+use sqlx::AnyPool;
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -25,7 +25,7 @@ pub trait Server: Send + Sync {
 pub struct AppState {
     pub version: u8,
     pub allowed_tokens: HashMap<String, bool>,
-    pub db_pool: PgPool,
+    pub db_pool: AnyPool,
 }
 
 #[derive(Clone)]
@@ -33,11 +33,11 @@ pub struct HttpServer {
     pub input_parser: HttpParser,
     pub routes: HashMap<String, HandlerType<AppState>>,
     pub middlewares: Vec<Arc<Middleware<AppState>>>,
-    pub db_pool: PgPool,
+    pub db_pool: AnyPool,
 }
 
 impl HttpServer {
-    pub fn new(db_pool: PgPool) -> Self {
+    pub fn new(db_pool: AnyPool) -> Self {
         HttpServer {
             input_parser: HttpParser(),
             routes: HashMap::new(),
