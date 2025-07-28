@@ -1,6 +1,7 @@
+use std::env;
 use std::sync::Arc;
 use tokio::sync::Mutex;
-use web_server::AppState;
+use web_server::{AppState, create_pg_pool};
 use web_server::{HttpMethod, HttpServer, Server};
 use web_server::{Middleware, auth_token_middleware, logging_middleware};
 use web_server::{file_handler, json_handler, text_handler};
@@ -15,7 +16,11 @@ async fn register_middlewares(server: &Arc<Mutex<HttpServer>>) {
 
 async fn register_routes(server: &Arc<Mutex<HttpServer>>) {
     let mut srv = server.lock().await;
-    srv.register_sync(HttpMethod::POST, "/".to_string(), Arc::new(|req, state| text_handler(req, state)));
+    srv.register_sync(
+        HttpMethod::POST,
+        "/".to_string(),
+        Arc::new(|req, state| text_handler(req, state)),
+    );
     srv.register_async(HttpMethod::GET, "/".to_string(), Arc::new(file_handler));
     srv.register_async(HttpMethod::PUT, "/".to_string(), Arc::new(json_handler));
     println!(
@@ -26,8 +31,12 @@ async fn register_routes(server: &Arc<Mutex<HttpServer>>) {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let database_url = env::var("DATABASE_URL")
+        .ok()
+        .unwrap_or("postgres://postgres:postgres@localhost:5432/defaultdb".into());
+    let db_pool = create_pg_pool(&database_url).await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:7878").await?;
-    let server = Arc::new(Mutex::new(HttpServer::new()));
+    let server = Arc::new(Mutex::new(HttpServer::new(db_pool)));
 
     register_middlewares(&server).await;
     register_routes(&server).await;
@@ -35,7 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         let (stream, _) = listener.accept().await?;
         let server = server.clone();
-    
+
         tokio::spawn(async move {
             // Acquire lock briefly, clone needed data, then drop lock.
             // We should not hold onto the lock longer than where we need to
@@ -44,9 +53,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             // at that one point and the action it undergoes is fast.
             let cloned_server = {
                 let srv = server.lock().await;
-                srv.clone()  // or clone just the routes/middlewares
+                srv.clone() // or clone just the routes/middlewares
             };
-    
+
             if let Err(err) = cloned_server.serve(stream).await {
                 eprintln!("Error handling connection: {}", err);
             }

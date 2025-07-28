@@ -1,12 +1,13 @@
 use crate::HttpParser;
 use crate::ResponseData;
 use crate::apply_middlewares;
+use crate::{AsyncHandler, HandlerType, HttpRequest, SyncHandler};
 use crate::{Handler, HttpMethod, HttpResponse, Middleware};
 use async_trait::async_trait;
+use sqlx::PgPool;
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
-use crate::{AsyncHandler, SyncHandler, HandlerType, HttpRequest};
 
 // Server is the trait for anything that can server requests.#[async_trait::async_trait]
 #[async_trait]
@@ -24,6 +25,7 @@ pub trait Server: Send + Sync {
 pub struct AppState {
     pub version: u8,
     pub allowed_tokens: HashMap<String, bool>,
+    pub db_pool: PgPool,
 }
 
 #[derive(Clone)]
@@ -31,14 +33,16 @@ pub struct HttpServer {
     pub input_parser: HttpParser,
     pub routes: HashMap<String, HandlerType<AppState>>,
     pub middlewares: Vec<Arc<Middleware<AppState>>>,
+    pub db_pool: PgPool,
 }
 
 impl HttpServer {
-    pub fn new() -> Self {
+    pub fn new(db_pool: PgPool) -> Self {
         HttpServer {
             input_parser: HttpParser(),
             routes: HashMap::new(),
             middlewares: Vec::new(),
+            db_pool: db_pool,
         }
     }
 }
@@ -69,6 +73,7 @@ impl Server for HttpServer {
             let app_state = Arc::new(AppState {
                 version: 1,
                 allowed_tokens: HashMap::from([("<token>".into(), true)]),
+                db_pool: self.db_pool.clone(),
             });
 
             let response = wrapped_handler(req_data.clone(), app_state).await;
@@ -106,7 +111,10 @@ impl HttpServer {
         path: String,
         handler: AsyncHandler<AppState>,
     ) {
-        self.routes.insert(HttpServer::route_key(method, path), HandlerType::Async(handler));
+        self.routes.insert(
+            HttpServer::route_key(method, path),
+            HandlerType::Async(handler),
+        );
     }
 
     // register_sync registers sync handlers.
@@ -116,7 +124,10 @@ impl HttpServer {
         path: String,
         handler: SyncHandler<AppState>,
     ) {
-        self.routes.insert(HttpServer::route_key(method, path), HandlerType::Sync(handler));
+        self.routes.insert(
+            HttpServer::route_key(method, path),
+            HandlerType::Sync(handler),
+        );
     }
 
     pub fn register_middlewares(
@@ -147,23 +158,18 @@ impl HttpServer {
 //
 // This pattern provides a unified interface for handler execution, while maintaining efficiency
 // and correctness across both sync and async use cases.
-pub fn to_async_handler<A: Send + Sync + 'static>(
-    handler: HandlerType<A>,
-) -> AsyncHandler<A> {
+pub fn to_async_handler<A: Send + Sync + 'static>(handler: HandlerType<A>) -> AsyncHandler<A> {
     match handler {
         HandlerType::Async(h) => h,
-        HandlerType::Sync(sync_h) => {
-            Arc::new(move |req: HttpRequest, state: Arc<A>| {
-                let sync_h = sync_h.clone();
-                let req = req.clone();
-                let state = state.clone();
-                Box::pin(async move {
-                    tokio::task::spawn_blocking(move || (sync_h)(req, state))
-                        .await
-                        .expect("sync handler panicked")
-                })
+        HandlerType::Sync(sync_h) => Arc::new(move |req: HttpRequest, state: Arc<A>| {
+            let sync_h = sync_h.clone();
+            let req = req.clone();
+            let state = state.clone();
+            Box::pin(async move {
+                tokio::task::spawn_blocking(move || (sync_h)(req, state))
+                    .await
+                    .expect("sync handler panicked")
             })
-        }
+        }),
     }
 }
-

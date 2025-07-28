@@ -1,4 +1,5 @@
 use crate::{AppState, HttpRequest, HttpResponse, ResponseData};
+use sqlx::FromRow;
 use std::future::Future;
 use std::future::ready;
 use std::pin::Pin;
@@ -18,7 +19,8 @@ pub type AsyncHandler<AppState> = Arc<
         + Sync,
 >;
 
-pub type SyncHandler<AppState> = Arc<dyn Fn(HttpRequest, Arc<AppState>) -> HttpResponse + Send + Sync>;
+pub type SyncHandler<AppState> =
+    Arc<dyn Fn(HttpRequest, Arc<AppState>) -> HttpResponse + Send + Sync>;
 
 #[derive(Clone)]
 pub enum HandlerType<AppState> {
@@ -26,10 +28,7 @@ pub enum HandlerType<AppState> {
     Sync(SyncHandler<AppState>),
 }
 
-pub fn text_handler(
-    _req: HttpRequest,
-    app_state: Arc<AppState>,
-) -> HttpResponse {
+pub fn text_handler(_req: HttpRequest, app_state: Arc<AppState>) -> HttpResponse {
     println!("inside the text handler version: {}", app_state.version);
 
     let mut res = HttpResponse::default();
@@ -43,18 +42,45 @@ pub fn text_handler(
     res
 }
 
+#[derive(FromRow, serde::Serialize)]
+struct User {
+    id: i32,
+    name: String,
+    email: String,
+}
 
 pub fn json_handler(
     req: HttpRequest,
-    _: Arc<AppState>,
+    state: Arc<AppState>,
 ) -> Pin<Box<dyn std::future::Future<Output = HttpResponse> + Send>> {
-    let mut res = HttpResponse::default();
-    println!("{:?}", req.body);
-    res.status_code = 201;
-    res.response_data = ResponseData::JSON {
-        body: br#"{"message": "Hello, world!", "status": "success"}"#.into(),
-    };
-    Box::pin(ready(res))
+    Box::pin(async move {
+        println!("{:?}", req.body);
+
+        let users: Vec<User> = match sqlx::query_as::<_, User>("SELECT * FROM users")
+            .fetch_all(&state.db_pool)
+            .await
+        {
+            Ok(users) => users,
+            Err(e) => {
+                let mut res = HttpResponse::default();
+                res.status_code = 500;
+                res.response_data = ResponseData::JSON {
+                    body: format!(r#"{{"error": "DB query failed: {}"}}"#, e).into_bytes(),
+                };
+                return res;
+            }
+        };
+
+        let json = match serde_json::to_vec(&users) {
+            Ok(body) => body,
+            Err(_) => br#"{"error": "Failed to serialize response"}"#.to_vec(),
+        };
+
+        let mut res = HttpResponse::default();
+        res.status_code = 200;
+        res.response_data = ResponseData::JSON { body: json };
+        res
+    })
 }
 
 pub fn file_handler(

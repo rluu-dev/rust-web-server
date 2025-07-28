@@ -1,0 +1,12 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: 0ab5f0d74775  # Use image ID directly
+    restart: always
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: defaultdb
+    ports:
+      - "5432:5432"

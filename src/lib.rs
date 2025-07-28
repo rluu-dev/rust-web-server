@@ -12,3 +12,6 @@ pub use middlewares::*;
 
 mod server;
 pub use server::*;
+
+mod db;
+pub use db::*;
