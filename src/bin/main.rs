@@ -1,7 +1,7 @@
-use std::env;
+use clap::Parser;
 use std::sync::Arc;
 use tokio::sync::Mutex;
-use web_server::{AppState, create_generic_pool};
+use web_server::{AppConfig, AppState, create_generic_pool};
 use web_server::{HttpMethod, HttpServer, Server};
 use web_server::{Middleware, auth_token_middleware, logging_middleware};
 use web_server::{file_handler, json_handler, text_handler};
@@ -31,12 +31,13 @@ async fn register_routes(server: &Arc<Mutex<HttpServer>>) {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let database_url = env::var("DATABASE_URL")
-        .ok()
-        .unwrap_or("postgres://postgres:postgres@localhost:5432/defaultdb".into());
-    let db_pool = create_generic_pool(&database_url).await?;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:7878").await?;
+    let args = AppConfig::parse();
+    let db_pool = create_generic_pool(&args.database_url).await?;
+    let http_listener_location = format!("127.0.0.1:{}", args.port);
+    let listener = tokio::net::TcpListener::bind(&http_listener_location).await?;
     let server = Arc::new(Mutex::new(HttpServer::new(db_pool)));
+
+    println!("Serving traffic on: http://{}", http_listener_location);
 
     register_middlewares(&server).await;
     register_routes(&server).await;

@@ -12,3 +12,4 @@ url = "2.5.4"
 tokio = { version = "1.47", features = ["full"] }
 sqlx = { version = "0.7", features = ["runtime-tokio", "macros", "any", "postgres", "mysql"] }
 async-trait = "0.1.88"
+clap = { version = "4.5.42", features = ["derive", "env"] }

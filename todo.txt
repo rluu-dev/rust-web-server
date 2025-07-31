@@ -1,4 +1,4 @@
-- Add ability to pass in config and flags via clap
+- Introducer logger!
 
 - Add prometheus metrics
 - Support structured type coercion

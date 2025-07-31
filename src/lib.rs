@@ -15,3 +15,6 @@ pub use server::*;
 
 mod db;
 pub use db::*;
+
+mod config;
+pub use config::AppConfig;
