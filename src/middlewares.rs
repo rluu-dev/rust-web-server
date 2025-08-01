@@ -1,4 +1,5 @@
 use crate::{AppState, Handler, HttpRequest, HttpResponse};
+use log::{error, info};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Instant;
@@ -41,14 +42,14 @@ pub fn logging_middleware(
         Box::pin(async move {
             let start = Instant::now();
 
-            println!(
+            info!(
                 "method={} path={} protocol={} protocol_version={} query_params={:?} trace_id={}",
                 method, path, protocol, protocol_version, query_params, trace_id,
             );
 
             let res = handler(req, state.clone()).await;
 
-            println!(
+            info!(
                 "method={} path={} status_code={} elapsed_ms={} trace_id={}",
                 method,
                 path,
@@ -91,6 +92,7 @@ pub fn auth_token_middleware(handler: Arc<Handler<AppState>>) -> Arc<Handler<App
 
         Box::pin(async move {
             if auth_header.trim().is_empty() {
+                error!("Auth header empty!");
                 return HttpResponse::forbidden(
                     "Error: auth header empty! Please provide an 'Authorization' token.",
                 );
@@ -98,12 +100,13 @@ pub fn auth_token_middleware(handler: Arc<Handler<AppState>>) -> Arc<Handler<App
 
             let token = extract_token(&auth_header);
             if !state.allowed_tokens.contains_key(&token) {
+                error!("Invalid auth header token!");
                 return HttpResponse::forbidden(
                     "Error: auth header token invalid! Please provide a valid 'Authorization' token.",
                 );
             }
 
-            println!(
+            info!(
                 "method={} path={} trace_id={} auth_header={} auth=authorized",
                 method, path, trace_id, token
             );

@@ -18,3 +18,6 @@ pub use db::*;
 
 mod config;
 pub use config::AppConfig;
+
+mod logging;
+pub use logging::*;

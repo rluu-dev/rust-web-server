@@ -1,4 +1,11 @@
-use clap::Parser;
+use clap::{ArgAction, Parser, ValueEnum};
+
+#[derive(ValueEnum, Clone, Debug)]
+pub enum LogDestination {
+    Stdout,
+    Stderr,
+    File,
+}
 
 // AppConfig houses the configuration parameters for our application.
 // It's an entry point for all the flags and env var overrides we
@@ -19,6 +26,19 @@ pub struct AppConfig {
     )]
     pub database_url: String,
     #[arg(
+        long = "log-dest",
+        value_enum,
+        default_value = "stdout",
+        help = "Log destination: stdout, stderr, or file"
+    )]
+    pub log_dest: LogDestination,
+    #[arg(
+        long = "log-file",
+        default_value = "app.log",
+        help = "Log file name (used only if log-dest=file)"
+    )]
+    pub log_file: String,
+    #[arg(
         help = "the port for the HTTP server to listen on",
         short = 'p',
         long = "port",
@@ -26,4 +46,11 @@ pub struct AppConfig {
         default_value = "2424"
     )]
     pub port: u32,
+    // Verbose mode (-v = debug, -vv = trace)
+    #[arg(
+        help = "enables debug logging (-v) and trace logging (-vv)", 
+        short = 'v',
+        long = "verbose", 
+        action = ArgAction::Count)]
+    pub verbose: u8,
 }
