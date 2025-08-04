@@ -16,3 +16,5 @@ clap = { version = "4.5.42", features = ["derive", "env"] }
 fern = { version = "0.7.1", features = ["colored"] }
 log = "0.4.27"
 humantime = "2.2.0"
+prometheus = "0.13"
+lazy_static = "1.4"

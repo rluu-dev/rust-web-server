@@ -1,4 +1,5 @@
 use crate::{AppState, HttpRequest, HttpResponse, ResponseData};
+use crate::metrics::gather_metrics;
 use sqlx::FromRow;
 use std::future::Future;
 use std::future::ready;
@@ -93,4 +94,28 @@ pub fn file_handler(
         file_name: "./static/html/index.html".into(),
     };
     Box::pin(ready(res))
+}
+
+// metrics_handler is the route that surfaces all the metrics from the
+// Prometheus registry in a way that is scrape-able by Prometheus.
+pub fn metrics_handler(
+    _req: HttpRequest,
+    _state: Arc<AppState>,
+) -> Pin<Box<dyn std::future::Future<Output = HttpResponse> + Send>> {
+    Box::pin(async move {
+        match gather_metrics() {
+            Ok(metrics) => HttpResponse {
+                status_code: 200,
+                response_data: ResponseData::TEXT { text: metrics.into() },
+                ..Default::default()
+            },
+            Err(_) => HttpResponse {
+                status_code: 500,
+                response_data: ResponseData::TEXT { 
+                    text: "Error gathering metrics".into() 
+                },
+                ..Default::default()
+            }
+        }
+    })
 }

@@ -21,3 +21,6 @@ pub use config::AppConfig;
 
 mod logging;
 pub use logging::*;
+
+mod metrics;
+pub use metrics::*;

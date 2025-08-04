@@ -1,4 +1,5 @@
 use crate::{AppState, Handler, HttpRequest, HttpResponse};
+use crate::{HTTP_REQUESTS_IN_FLIGHT, HTTP_REQUESTS_TOTAL, HTTP_REQUEST_DURATION_SECONDS, HTTP_RESPONSES_BY_STATUS};
 use log::{error, info};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -59,6 +60,49 @@ pub fn logging_middleware(
             );
 
             res
+        })
+    })
+}
+
+// Collects Prometheus metrics for all requests
+pub fn metrics_middleware(
+    handler: Arc<
+        dyn Fn(HttpRequest, Arc<AppState>) -> Pin<Box<dyn Future<Output = HttpResponse> + Send>>
+            + Send
+            + Sync,
+    >,
+) -> Arc<
+    dyn Fn(HttpRequest, Arc<AppState>) -> Pin<Box<dyn Future<Output = HttpResponse> + Send>>
+        + Send
+        + Sync,
+> {
+    Arc::new(move |req, state| {
+        let handler = handler.clone();
+
+        Box::pin(async move {
+            // Increment in-flight requests
+            HTTP_REQUESTS_IN_FLIGHT.inc();
+            
+            // Start timer
+            let start = Instant::now();
+            
+            // Increment total requests
+            HTTP_REQUESTS_TOTAL.inc();
+            
+            // Call the next handler
+            let response = handler(req, state).await;
+            
+            // Record metrics after response
+            let duration = start.elapsed().as_secs_f64();
+            HTTP_REQUEST_DURATION_SECONDS.observe(duration);
+            
+            // Record response status (you might want to use a CounterVec with status labels)
+            HTTP_RESPONSES_BY_STATUS.inc();
+            
+            // Decrement in-flight requests
+            HTTP_REQUESTS_IN_FLIGHT.dec();
+            
+            response
         })
     })
 }
