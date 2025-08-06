@@ -302,7 +302,15 @@ impl LoadTester {
             }
 
             // Small delay to prevent overwhelming
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            // We see that we keep the server healthy enough when we have a delay
+            // of around 100ms. This means we should shoot to give some backoff
+            // between requests so we can let downstream drain them fast enough.
+            // Monitoring like this:
+            // while true; do
+            //    echo "$(date): $(lsof -i :2424 | wc -l) connections"
+            //    sleep 1
+            // done
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
 
