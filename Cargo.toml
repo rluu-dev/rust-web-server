@@ -18,3 +18,7 @@ log = "0.4.27"
 humantime = "2.2.0"
 prometheus = "0.13"
 lazy_static = "1.4"
+reqwest = { version = "0.11", features = ["json"] }
+rand = "0.8"
+chrono = { version = "0.4", features = ["serde"] }
+colored = "2.0"

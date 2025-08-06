@@ -30,7 +30,7 @@ pub enum HandlerType<AppState> {
 }
 
 pub fn text_handler(_req: HttpRequest, app_state: Arc<AppState>) -> HttpResponse {
-    println!("inside the text handler version: {}", app_state.version);
+    log::info!("inside the text handler version: {}", app_state.version);
 
     let mut res = HttpResponse::default();
     res.status_code = 200;
@@ -51,22 +51,26 @@ struct User {
 }
 
 pub fn json_handler(
-    req: HttpRequest,
+    _: HttpRequest,
     state: Arc<AppState>,
 ) -> Pin<Box<dyn std::future::Future<Output = HttpResponse> + Send>> {
     Box::pin(async move {
-        println!("{:?}", req.body);
-
         let users: Vec<User> = match sqlx::query_as::<_, User>("SELECT * FROM users")
             .fetch_all(&state.db_pool)
             .await
         {
             Ok(users) => users,
             Err(e) => {
+                log::error!("DB query failed: {}", e);
                 let mut res = HttpResponse::default();
                 res.status_code = 500;
+                
+                let error_response = serde_json::json!({
+                    "error": format!("DB query failed: {}", e)
+                });
+                
                 res.response_data = ResponseData::JSON {
-                    body: format!(r#"{{"error": "DB query failed: {}"}}"#, e).into_bytes(),
+                    body: serde_json::to_vec(&error_response).unwrap_or_else(|_| b"{}".to_vec()),
                 };
                 return res;
             }
@@ -74,7 +78,10 @@ pub fn json_handler(
 
         let json = match serde_json::to_vec(&users) {
             Ok(body) => body,
-            Err(_) => br#"{"error": "Failed to serialize response"}"#.to_vec(),
+            Err(_) => {
+                let error_obj = serde_json::json!({"error": "Failed to serialize response"});
+                serde_json::to_vec(&error_obj).unwrap_or_else(|_| b"{}".to_vec())
+            }
         };
 
         let mut res = HttpResponse::default();

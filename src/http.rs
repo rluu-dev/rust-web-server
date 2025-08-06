@@ -149,10 +149,11 @@ impl HttpParser {
             // Just a note that "body_part" leaves trailing '\0' null bytes that need
             // to be trimmed, hence why we do trim_end_matches.
             if content_type == "application/json" {
+                let val = serde_json::from_str::<serde_json::Value>(
+                    body_part.trim_end_matches('\0'),
+                )?;
                 return Ok(RequestBody::Json {
-                    value: serde_json::from_str::<serde_json::Value>(
-                        body_part.trim_end_matches('\0'),
-                    )?,
+                    value: val,
                 });
             } else if content_type == "application/x-www-form-urlencoded" {
                 return Ok(RequestBody::FormUrlEncoded {
@@ -269,11 +270,9 @@ impl HttpParser {
     fn parse_headers<'a>(&self, data_str: &str, req: &'a mut HttpRequest) -> &'a HttpRequest {
         for line in data_str.split("\r\n") {
             if line.is_empty() {
-                println!("End of headers");
                 break;
             }
-            println!("Line: {}", line);
-            if line.contains("HTTP") {
+            if line.to_lowercase().contains("http") {
                 let mut protocol_line = line.split_whitespace();
                 if let Some(method) = protocol_line.next() {
                     req.method = method.to_string();
@@ -292,22 +291,22 @@ impl HttpParser {
                         req.protocol_version = version_data.1.to_string();
                     }
                 }
-            } else if line.contains("Host:") {
+            } else if line.to_lowercase().contains("host:") {
                 let host_data = line.split_once(":");
                 if let Some(host_parts) = host_data {
                     req.headers.host = host_parts.1.trim().to_string();
                 }
-            } else if line.contains("Content-Type:") {
+            } else if line.to_lowercase().contains("content-type:") {
                 let data = line.split_once(":");
                 if let Some(parts) = data {
                     req.headers.content_type = parts.1.trim().to_string();
                 }
-            } else if line.contains("Connection:") {
+            } else if line.to_lowercase().contains("connection:") {
                 let data = line.split_once(":");
                 if let Some(parts) = data {
                     req.headers.connection = parts.1.trim().to_string();
                 }
-            } else if line.contains("Accept-Encoding:") {
+            } else if line.to_lowercase().contains("accept-encoding:") {
                 let data = line.split_once(":");
                 if let Some(parts) = data {
                     req.headers.accepted_encodings = parts
@@ -326,7 +325,7 @@ impl HttpParser {
                         .additional_headers
                         .insert(key.trim().to_string(), value.trim().to_string());
                 } else {
-                    println!("No rule for line: {}", line);
+                    log::trace!("No rule for line: {}", line);
                 }
             }
         }
@@ -357,7 +356,6 @@ impl HttpParser {
             req.body = RequestBody::default();
         }
 
-        println!("{:?}", req);
         Ok(req)
     }
 }
@@ -1032,7 +1030,6 @@ mod tests {
             res.response_data = ResponseData::FILE { file_name: path };
 
             let output = res.response_data().unwrap();
-            println!("{}", output);
             assert!(output.contains("file response body"));
             assert!(output.contains("Content-Type: text/html"));
             assert!(output.contains("Content-Length: 18"));

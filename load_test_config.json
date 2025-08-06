@@ -1,0 +1,32 @@
+{
+  "routes": [
+    {
+      "path": "/",
+      "method": "POST",
+      "weight": 20,
+      "headers": {
+        "Authorization": "Bearer <token>",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "message": "Hello from load test",
+        "timestamp": "2024-01-01T00:00:00Z"
+      }
+    },
+    {
+      "path": "/",
+      "method": "PUT",
+      "weight": 20,
+      "headers": {
+        "Authorization": "Bearer <token>",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "name": "Test User",
+        "email": "test@example.com",
+        "age": 25,
+        "active": true
+      }
+    }
+  ]
+} 

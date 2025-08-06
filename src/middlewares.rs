@@ -133,10 +133,13 @@ pub fn auth_token_middleware(handler: Arc<Handler<AppState>>) -> Arc<Handler<App
         let trace_id = req.id.clone();
         let path = req.path.clone();
         let method = req.method.clone();
+        // We want to handle the cause that the authorization header can
+        // come in either case.
         let auth_header = req
             .headers
             .additional_headers
             .get("Authorization")
+            .or_else(|| req.headers.additional_headers.get("authorization"))
             .map(|s| s.as_str())
             .unwrap_or("")
             .to_string(); // clone the header string too
