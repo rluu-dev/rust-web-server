@@ -344,16 +344,26 @@ impl HttpParser {
         // the amount of data fields we need to update here.
         self.parse_headers(&data_str, &mut req);
 
-        // Parse the body
-        if let Ok(parsed_body) = self.parse_body(&req.headers.content_type, &data_str) {
-            req.body = parsed_body
+        // Only parse body for HTTP methods that typically have bodies
+        if can_have_body(&req.method) {
+            // Parse the body
+            if let Ok(parsed_body) = self.parse_body(&req.headers.content_type, &data_str) {
+                req.body = parsed_body
+            } else {
+                return Err("failed to parse body".into());
+            }
         } else {
-            return Err("failed to parse body".into());
+            // For GET, DELETE, etc., use default empty body
+            req.body = RequestBody::default();
         }
 
         println!("{:?}", req);
         Ok(req)
     }
+}
+
+fn can_have_body(method: &str) -> bool {
+    method == "POST" || method == "PUT" || method == "PATCH"
 }
 
 // ResponseData is the type of response and data
@@ -410,7 +420,7 @@ impl HttpResponse {
                     self.protocol, self.protocol_version, self.status_code, self.status_text
                 );
                 Ok(String::from(format!(
-                    "{}\r\nContent-Length: {}\r\n\r\n{}",
+                    "{}\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{}",
                     status_line,
                     contents.len(),
                     contents
@@ -423,7 +433,7 @@ impl HttpResponse {
                         self.protocol, self.protocol_version, self.status_code, self.status_text
                     );
                     Ok(String::from(format!(
-                        "{}\r\nContent-Length: {}\r\n\r\n{}",
+                        "{}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{}",
                         status_line,
                         contents.len(),
                         contents
@@ -444,7 +454,7 @@ impl HttpResponse {
                             self.status_text
                         );
                         Ok(format!(
-                            "{}\r\nContent-Length: {}\r\n\r\n{}",
+                            "{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
                             status_line,
                             pretty.len(),
                             pretty
@@ -952,7 +962,7 @@ mod tests {
             };
 
             let output = res.response_data().unwrap();
-            let expected = "HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nHello, world!";
+            let expected = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 13\r\n\r\nHello, world!";
             assert_eq!(output, expected);
         }
 
@@ -980,7 +990,7 @@ mod tests {
 
             let pretty_json = "{\n  \"name\": \"ChatGPT\",\n  \"status\": \"ok\"\n}";
             let expected = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
                 pretty_json.len(),
                 pretty_json
             );
@@ -1024,6 +1034,7 @@ mod tests {
             let output = res.response_data().unwrap();
             println!("{}", output);
             assert!(output.contains("file response body"));
+            assert!(output.contains("Content-Type: text/html"));
             assert!(output.contains("Content-Length: 18"));
         }
 

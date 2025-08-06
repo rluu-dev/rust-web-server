@@ -118,9 +118,16 @@ fn extract_token(input: &str) -> String {
     return "".into();
 }
 
+// Given that the whitelisted paths are not large, we can just search within a static
+// array since the check will be fairly quick.
+const AUTH_WHITELISTED_PATHS: [&str; 2] = ["/metrics", "/health"];
+
 pub fn auth_token_middleware(handler: Arc<Handler<AppState>>) -> Arc<Handler<AppState>> {
     Arc::new(move |req: HttpRequest, state: Arc<AppState>| {
         let handler = handler.clone();
+        if AUTH_WHITELISTED_PATHS.contains(&req.path.as_str()) {
+            return handler(req, state);
+        }
 
         // Clone all needed fields to avoid moving out of `req`
         let trace_id = req.id.clone();
