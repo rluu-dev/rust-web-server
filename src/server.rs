@@ -141,7 +141,7 @@ impl HttpServer {
         }
     }
 
-    fn route_key(method: HttpMethod, path_pattern: String) -> String {
+    pub fn route_key(method: HttpMethod, path_pattern: String) -> String {
         format!("{} {}", method, path_pattern)
     }
 }

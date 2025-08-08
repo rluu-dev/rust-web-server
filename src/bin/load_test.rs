@@ -203,6 +203,10 @@ impl LoadTester {
     fn new(base_url: String, config: LoadTestConfig) -> Self {
         let client = Client::builder()
             .timeout(Duration::from_secs(30))
+            .pool_max_idle_per_host(200)  // Increase connection pool
+            .pool_idle_timeout(Duration::from_secs(90))
+            .http2_keep_alive_interval(Duration::from_secs(10))
+            .http2_keep_alive_timeout(Duration::from_secs(30))
             .build()
             .expect("Failed to create HTTP client");
 

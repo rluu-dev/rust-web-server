@@ -126,3 +126,17 @@ pub fn metrics_handler(
         }
     })
 }
+
+pub fn fast_handler(
+    _: HttpRequest,
+    _: Arc<AppState>,
+) -> Pin<Box<dyn std::future::Future<Output = HttpResponse> + Send>> {
+    Box::pin(async move {
+        let mut res = HttpResponse::default();
+        res.status_code = 200;
+        res.response_data = ResponseData::TEXT {
+            text: "fast response".into(),
+        };
+        res
+    })
+}
