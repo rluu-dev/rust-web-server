@@ -1,6 +1,0 @@
-- Add load testing
-    - Add prom and grafana setup
-    - Add more metrics to track performance
-    - Add OTEL integration
-- Support structured type coercion
-
